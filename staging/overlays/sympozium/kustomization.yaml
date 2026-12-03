@@ -1,0 +1,52 @@
+# The 06-sympozium core bundle, adapted to the staging replica's docker network.
+# Only addresses change; anything else that differs from prod is a parity
+# failure (staging/parity.sh), not something to patch here.
+#
+#   172.18.0.1 (prod's docker gateway)  ->  172.30.0.1 (STG_GATEWAY in staging.env)
+#
+# target-reach also loses the target-cluster addresses (.215/.223 and the
+# :16443 front door): the replica has no target cluster and must never reach
+# prod's.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../06-sympozium
+patches:
+  - target:
+      kind: Endpoints
+      name: host-ollama
+    patch: |-
+      - op: replace
+        path: /subsets/0/addresses/0/ip
+        value: 172.30.0.1
+  - target:
+      kind: SympoziumPolicy
+      name: sandbox-restricted
+    patch: |-
+      - op: test
+        path: /spec/networkPolicy/allowedEgress/0/host
+        value: 172.18.0.1
+      - op: replace
+        path: /spec/networkPolicy/allowedEgress/0/host
+        value: 172.30.0.1
+  - target:
+      kind: SympoziumPolicy
+      name: target-reach
+    patch: |-
+      - op: replace
+        path: /spec/networkPolicy/allowedEgress
+        value:
+          - host: 172.30.0.1
+            port: 11434
+          - host: kubernetes.default.svc.cluster.local
+            port: 443
+  - target:
+      kind: DaemonSet
+      name: node-probe-loopback-fix
+    patch: |-
+      - op: test
+        path: /spec/template/spec/containers/0/env/1/name
+        value: DOCKER_BRIDGE_GATEWAY
+      - op: replace
+        path: /spec/template/spec/containers/0/env/1/value
+        value: "172.30.0.1"

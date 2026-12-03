@@ -1,0 +1,28 @@
+# Differences between prod (cluster2) and the staging replica that are allowed.
+# One fnmatch pattern per line ([ and ] are literal), matched against snapshot
+# paths printed by parity.sh, e.g. /objects/agents/target-cluster-agent/model.
+# Objects are stored by .spec, so paths have no /spec segment.
+# Every rule needs a reason. Prefer fixing drift over adding a rule here.
+#
+# --- By design: the replica has no target cluster -------------------------
+/objects/agents/target-cluster-agent/*             # applied only with a target kubeconfig
+/objects/skillpacks/target-k8s-ops/*               # shipped in target-cluster-agent.yaml
+/secrets[target-cluster-kubeconfig]                 # prod's target credentials never leave prod
+/secrets[target-cluster-agent-web-proxy-key]        # created by target-cluster-agent's serving run
+/versions/images/sympozium-system/deployments/target-cluster-agent-web-endpoint-server/*
+/objects/sympoziumpolicies/target-reach/networkPolicy/allowedEgress[*  # overlay drops .215/.223/:16443 (entries 0-1 match after remap)
+#
+# --- By design: history, not state ------------------------------------------
+/secrets[sh.helm.release.v1.sympozium.v*]           # helm revision history (prod has 6, staging fewer)
+# The controller flips web-endpoint's sidecar.mountWorkspace after a fresh
+# install; a later helm upgrade --force-conflicts resets it to the chart's false
+# (UPGRADE-NOTES.md). Prod has been upgraded, the replica was just installed.
+/objects/skillpacks/web-endpoint/sidecar/mountWorkspace
+#
+# --- Accepted prod drift (decide, then delete the rule) ---------------------
+# Retired in the repo (06-sympozium/kustomization.yaml) but still on prod: a
+# heartbeat AgentRun every 4 min against the shared Ollama. To remove from prod:
+#   kubectl --context kind-cluster2 -n sympozium-system delete sympoziumschedule ollama-warm
+# (ollama-warm deleted from prod 2026-11-27; rule removed)
+# TLS Secret left behind by the retired skills-webhook (cert-manager Certificate).
+/secrets[skills-webhook-tls]

@@ -1,0 +1,40 @@
+{
+ "change": "sympozium-0.12.2",
+ "from_version": "0.12.0",
+ "to_version": "0.12.2",
+ "passed": true,
+ "verified_on": "staging",
+ "verified_at": "2026-11-27T14:24:33+05:30",
+ "prod_fingerprint": "610850c0f5326d423b849332d9bd82d1147cce78764195def75f4f1dd191c8c0",
+ "prod_snapshot": "20261127-141137-prod",
+ "inputs_sha256": "cfbe8c8246e937c6c7a0c7126115e4afad0a6416acb133bfaf1a90ffd469a9be",
+ "commit": "242e7f6104231ba3e40cc4f9d4ed863287ecd3e0",
+ "uncommitted_inputs": 7,
+ "verify_output": [
+  "ok    chart 0.12.2 == pin",
+  "ok    cluster2-agent-web-endpoint-server available",
+  "ok    cluster2-agent serving pod restarts=0",
+  "ok    mesh-sre-agent-web-endpoint-server available",
+  "ok    mesh-sre-agent serving pod restarts=0",
+  "ok    all runtime paths name qwen2.5:7b",
+  "ok    Ollama has qwen2.5:7b",
+  "ok    resident models: 1",
+  "ok    golden c2-nodes: real tool call + correct answer (attempt 2/3)"
+ ],
+ "promotions": [
+  {
+   "context": "kind-stg",
+   "outcome": "rolled-back",
+   "at": "20261127-142647",
+   "previous_revision": 4,
+   "backup": "/mnt/mil/staging/backups/20261127-142647-kind-stg"
+  },
+  {
+   "context": "kind-cluster2",
+   "outcome": "promoted",
+   "at": "20261127-143002",
+   "previous_revision": 6,
+   "backup": "/mnt/mil/staging/backups/20261127-143002-kind-cluster2"
+  }
+ ]
+}
