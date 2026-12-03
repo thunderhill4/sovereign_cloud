@@ -1,0 +1,55 @@
+--- a/Makefile	2026-11-16 15:12:41.458122784 +0000
++++ b/Makefile	2026-11-16 15:12:41.460813810 +0000
+@@ -1,4 +1,4 @@
+-.PHONY: sovctl sovctl-install motion-video kubevirt-perf capk-patch phase-timings all prereqs metallb capi-init target-cluster target-cluster-lite target-cluster-full target-cluster-parallel target-cluster-preinit target-cluster-lite-preinit target-cluster-full-preinit target-cluster-lite-minimal target-cluster-full-minimal verify clean ui ui-build registry bake-image bake-image-preinit bake-image-minimal-preinit build-containerdisk-preinit build-containerdisk-minimal-preinit demo help registry-fix pre-pull pre-pull-preinit pre-pull-minimal-preinit bake-image-warm build-containerdisk-warm pre-pull-warm ensure-warm-image target-cluster-warm hosted-cp hosted-cp-verify target-cluster-hosted bake-image-agent build-containerdisk-agent pre-pull-agent ensure-agent-image time-to-ready time-to-ready-warm time-to-ready-by-name istio security-agent security-agent-build security-policies security-deploy sympozium-install sympozium-lb sympozium-pack-install sympozium-pack-uninstall sympozium-demo-agents sympozium-warm sympozium-models sympozium-demo sympozium-demo-clean sympozium-fix-node-probe sympozium-fix-llmfit-gpu
++.PHONY: sympozium-model-check sympozium-verify sympozium-golden sympozium-golden-matrix sovctl sovctl-install motion-video kubevirt-perf capk-patch phase-timings all prereqs metallb capi-init target-cluster target-cluster-lite target-cluster-full target-cluster-parallel target-cluster-preinit target-cluster-lite-preinit target-cluster-full-preinit target-cluster-lite-minimal target-cluster-full-minimal verify clean ui ui-build registry bake-image bake-image-preinit bake-image-minimal-preinit build-containerdisk-preinit build-containerdisk-minimal-preinit demo help registry-fix pre-pull pre-pull-preinit pre-pull-minimal-preinit bake-image-warm build-containerdisk-warm pre-pull-warm ensure-warm-image target-cluster-warm hosted-cp hosted-cp-verify target-cluster-hosted bake-image-agent build-containerdisk-agent pre-pull-agent ensure-agent-image time-to-ready time-to-ready-warm time-to-ready-by-name istio security-agent security-agent-build security-policies security-deploy sympozium-install sympozium-lb sympozium-pack-install sympozium-pack-uninstall sympozium-demo-agents sympozium-warm sympozium-models sympozium-demo sympozium-demo-clean sympozium-fix-node-probe sympozium-fix-llmfit-gpu
+ 
+ REGISTRY_URL := 172.18.0.2:5000
+ CONTAINER_IMAGE := $(REGISTRY_URL)/ubuntu-noble-k3s:latest
+@@ -85,10 +85,14 @@
+ 	@echo "  make sympozium-lb          - Patch Sympozium serving Services to LoadBalancer via MetalLB"
+ 	@echo "  make sympozium-fix-node-probe - Re-apply node-probe loopback redirect (after cluster2-control-plane restarts)"
+ 	@echo "  make sympozium-fix-llmfit-gpu - Re-inject nvidia-smi shim into llmfit-daemon (fixes GPU shown as AMD)"
+-	@echo "  make sympozium-pack-install   - Apply Phase-0 core bundle (policies + warm schedule + cluster2-agent)"
++	@echo "  make sympozium-pack-install   - Apply Phase-0 core bundle (policies + cluster2-agent + mesh-sre-agent)"
+ 	@echo "  make sympozium-pack-uninstall - Remove Phase-0 core bundle"
+ 	@echo "  make sympozium-demo-agents - Apply cost-analyzer + incident-responder + patch LBs"
+-	@echo "  make sympozium-warm        - Keep Ollama llama3.2 resident (fixes cold-start)"
++	@echo "  make sympozium-warm        - Load the agent model (06-sympozium/model.env) into Ollama"
++	@echo "  make sympozium-model-check - Fail if any runtime path names a model other than AGENT_MODEL"
++	@echo "  make sympozium-verify      - Deterministic agent-layer check (chart pin, serving, model, one golden case)"
++	@echo "  make sympozium-golden      - Golden set on the current model (pass = real tool call + ground truth)"
++	@echo "  make sympozium-golden-matrix - Golden set on every candidate model; use it to choose AGENT_MODEL"
+ 	@echo "  make sympozium-models      - Create the larger-context Ollama models the agents use"
+ 	@echo "  make sympozium-demo        - Run end-to-end Sympozium demo (agent fixes a stuck VM)"
+ 	@echo "  make sympozium-demo-clean  - Restore any VMs the demo stopped + delete demo agents"
+@@ -409,15 +413,27 @@
+ 	bash 06-sympozium/fix-web-proxy-rootfs.sh cost-analyzer-web-endpoint-server incident-responder-web-endpoint-server
+ 	bash sympozium-lb-setup.sh
+ 
+-sympozium-pack-install: ## Apply Phase-0 core bundle (policies + warm schedule + cluster2-agent)
++sympozium-pack-install: ## Apply Phase-0 core bundle (policies + cluster2-agent + mesh-sre-agent)
+ 	kubectl apply -k 06-sympozium/
+ 
+ sympozium-pack-uninstall: ## Remove Phase-0 core bundle
+ 	kubectl delete -k 06-sympozium/ --ignore-not-found
+ 
+-sympozium-warm: ## Manual warm fallback (canonical path is the ollama-warm SympoziumSchedule in the core bundle)
++sympozium-warm: ## Load AGENT_MODEL into Ollama (stays resident with snippets/host-ollama/ollama-override.conf)
+ 	bash 06-sympozium/ollama-warm.sh
+ 
++sympozium-model-check: ## Fail if any runtime path names a model other than AGENT_MODEL
++	bash scripts/check-model-consistency.sh
++
++sympozium-verify: ## Deterministic agent-layer check (chart pin, serving pods, model, one golden case)
++	bash 06-sympozium/verify-sympozium.sh
++
++sympozium-golden: ## Golden set on AGENT_MODEL, 5 rounds
++	bash 06-sympozium/golden/run.sh
++
++sympozium-golden-matrix: ## Golden set on every candidate; see 06-sympozium/golden/README.md
++	bash 06-sympozium/golden/run.sh --rounds 5 --models "qwen2.5:7b qwen2.5-8k:7b qwen2.5-16k:7b qwen3-8k:8b qwen3-16k:8b"
++
+ sympozium-models: ## Create the Ollama model variants the agents name (larger num_ctx; see ollama-models.sh)
+ 	bash 06-sympozium/ollama-models.sh
+ 

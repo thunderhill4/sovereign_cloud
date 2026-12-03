@@ -1,0 +1,2 @@
+batch	model	case	round	phase	toolCalls	inTok	outTok	durationMs	truthFound	verdict
+g20261127-125144	qwen2.5:7b	c2-nodes	1	Succeeded	1	6569	57	11839	1	PASS

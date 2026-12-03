@@ -188,7 +188,7 @@ if [[ "${RUN_SECURITY_AGENT:-}" == "1" ]]; then
   cd "$SCRIPT_DIR/ui/security"
   OPA_POLICIES_DIR=./opa/policies \
   OLLAMA_URL="${OLLAMA_URL:-http://localhost:11434}" \
-  OLLAMA_MODEL="${OLLAMA_MODEL:-gemma2:9b}" \
+  OLLAMA_MODEL="${OLLAMA_MODEL:-$(. "$SCRIPT_DIR/06-sympozium/model.env"; echo "$AGENT_MODEL")}" \
   go run . &
   SECURITY_PID=$!
   cd "$SCRIPT_DIR"

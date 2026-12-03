@@ -63,11 +63,16 @@ if command -v docker &>/dev/null; then
 fi
 
 # Regenerate the serving Deployments from the updated SkillPack.
+# Foreground cascade: the run is gone only after its Deployment is. With the
+# default (background) the Agent controller recreated the run while the OLD
+# Deployment of the same name still existed, then GC deleted it and the new run
+# went Failed ("server Deployment not found"). Found by the staging rehearsal
+# 2026-11-27; it is also the 0.10.75 -> 0.10.87 race in UPGRADE-NOTES.md.
 echo "==> Recreating serving AgentRuns so the controller applies the new image"
 RUNS=$($K get agentruns -n "$NS" -o name 2>/dev/null | grep -E 'web-endpoint$' | sed 's|.*/||' || true)
 for run in $RUNS; do
     echo "    deleting agentrun/${run}"
-    $K delete agentrun "$run" -n "$NS" --ignore-not-found >/dev/null
+    $K delete agentrun "$run" -n "$NS" --ignore-not-found --cascade=foreground --wait=true >/dev/null
 done
 
 # The recreated run can race its own Deployment: seen on 0.10.75 -> 0.10.87,
@@ -82,7 +87,7 @@ for run in $RUNS; do
         [[ "$phase" == "Serving" ]] && break
         if [[ "$phase" == "Failed" && $retried -eq 0 ]]; then
             echo "    ${run} Failed ($($K get agentrun "$run" -n "$NS" -o jsonpath='{.status.error}' 2>/dev/null)) — recreating once"
-            $K delete agentrun "$run" -n "$NS" --ignore-not-found >/dev/null
+            $K delete agentrun "$run" -n "$NS" --ignore-not-found --cascade=foreground --wait=true >/dev/null
             retried=1
         fi
         sleep 3

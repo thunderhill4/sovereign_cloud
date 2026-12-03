@@ -17,6 +17,11 @@
 set -e
 
 SYMPOZIUM_NS="${SYMPOZIUM_NAMESPACE:-sympozium-system}"
+# KUBE_CONTEXT selects the cluster; unset keeps the current kubectl context.
+K="kubectl ${KUBE_CONTEXT:+--context $KUBE_CONTEXT}"
+# First three octets of every LB IP below. A staging replica on another docker
+# network sets its own prefix (staging/staging.env); the last octets stay the same.
+LB_IP_PREFIX="${LB_IP_PREFIX:-172.18.255}"
 
 # The web-endpoint SkillPack creates a Service with the same name as the
 # SympoziumInstance (matching the sympozium controller's managed-by pattern).
@@ -30,7 +35,7 @@ resolve_svc() {
         return 0
     fi
     for candidate in "${instance}-web-endpoint-server" "${instance}-server" "${instance}"; do
-        if kubectl get svc "$candidate" -n "$SYMPOZIUM_NS" &>/dev/null; then
+        if $K get svc "$candidate" -n "$SYMPOZIUM_NS" &>/dev/null; then
             echo "$candidate"
             return 0
         fi
@@ -38,7 +43,7 @@ resolve_svc() {
     # Fall back to label selector. The web-proxy Service carries
     # `sympozium.ai/instance=<name>` + `sympozium.ai/component=agent-server`.
     local svc
-    svc=$(kubectl get svc -n "$SYMPOZIUM_NS" \
+    svc=$($K get svc -n "$SYMPOZIUM_NS" \
         -l "sympozium.ai/instance=${instance},sympozium.ai/component=agent-server" \
         -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
     [[ -n "$svc" ]] && { echo "$svc"; return 0; }
@@ -50,7 +55,7 @@ patch_svc() {
     local svc
     if svc=$(resolve_svc "$instance"); then
         echo "Patching $svc (instance=$instance) -> LoadBalancer $ip:$port"
-        kubectl patch svc "$svc" -n "$SYMPOZIUM_NS" \
+        $K patch svc "$svc" -n "$SYMPOZIUM_NS" \
             --type=merge \
             -p "{\"metadata\":{\"annotations\":{\"metallb.universe.tf/loadBalancerIPs\":\"${ip}\"}},\"spec\":{\"type\":\"LoadBalancer\"}}"
     else
@@ -62,18 +67,18 @@ patch_svc() {
 patch_svc_direct() {
     local svc="$1" ip="$2"
     echo "Patching $svc -> LoadBalancer $ip"
-    kubectl patch svc "$svc" -n "$SYMPOZIUM_NS" \
+    $K patch svc "$svc" -n "$SYMPOZIUM_NS" \
         --type=merge \
         -p "{\"metadata\":{\"annotations\":{\"metallb.universe.tf/loadBalancerIPs\":\"${ip}\"}},\"spec\":{\"type\":\"LoadBalancer\"}}"
 }
 
-patch_svc_direct "sympozium-apiserver" "172.18.255.212"
-patch_svc "cluster2-agent"       "172.18.255.213" "8080"
-patch_svc "target-cluster-agent" "172.18.255.214" "8080"
-patch_svc "cost-analyzer"        "172.18.255.218" "8080"
-patch_svc "incident-responder"   "172.18.255.219" "8080"
-patch_svc "mesh-sre-agent"       "172.18.255.222" "8080"
+patch_svc_direct "sympozium-apiserver" "${LB_IP_PREFIX}.212"
+patch_svc "cluster2-agent"       "${LB_IP_PREFIX}.213" "8080"
+patch_svc "target-cluster-agent" "${LB_IP_PREFIX}.214" "8080"
+patch_svc "cost-analyzer"        "${LB_IP_PREFIX}.218" "8080"
+patch_svc "incident-responder"   "${LB_IP_PREFIX}.219" "8080"
+patch_svc "mesh-sre-agent"       "${LB_IP_PREFIX}.222" "8080"
 
 echo ""
 echo "Done. Verify with:"
-echo "  kubectl get svc -n $SYMPOZIUM_NS"
+echo "  $K get svc -n $SYMPOZIUM_NS"

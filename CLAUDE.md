@@ -396,6 +396,21 @@ POOL_IDLE_TTL=1h
 TARGET_FRONTDOOR_ADDR=172.18.0.1:16443
 ```
 
+### Model selection and the golden set (2026-11-16)
+
+- **One model.** `06-sympozium/model.env` holds `AGENT_MODEL`; the three Agent CRs, `values.yaml`,
+  `ollama-warm.sh`, the security agent default in `run-ui.sh` and Act 4 must all name it.
+  `make sympozium-model-check` fails on drift. Change it only with
+  `bash 06-sympozium/set-agent-model.sh <tag>`.
+- **Golden set** (`06-sympozium/golden/`, `make sympozium-golden`): a run passes only when
+  `status.tokenUsage.toolCalls >= 1` and the answer contains ground truth fetched by `kubectl` at
+  the same moment. `make sympozium-golden-matrix` compares the candidates and records each one's
+  CPU/GPU split; the decision rule is in `golden/README.md`. **The agents still run the
+  4k-context `qwen2.5:7b` until that matrix has been run and committed.**
+- **Warmth** is host-level now (`snippets/host-ollama/ollama-override.conf`); the `ollama-warm`
+  schedule is out of the kustomize bundle. `make sympozium-verify` is the post-install and
+  post-upgrade check. The skills-webhook is no longer installed.
+
 ### `mesh-sre-agent` — Istio ambient mesh observability
 
 Third serving agent (`06-sympozium/mesh-sre-agent.yaml`, in the `kubectl apply -k

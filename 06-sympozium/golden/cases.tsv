@@ -1,0 +1,12 @@
+# Golden cases: one question, one deterministic ground truth.
+# Columns (TAB-separated):
+#   id  agent  skills(comma)  authSecret  match  truth_cmd  prompt
+# match = all   : every whitespace-separated token of truth must appear in the answer
+#         count : truth is a number; it must appear in the answer as a whole word
+# truth_cmd runs on the HOST with $CTX set, at run time - never hard-code answers.
+# A case whose truth is empty is SKIPPED (not failed).
+c2-nodes	cluster2-agent	k8s-ops	llm-credentials	all	kubectl --context "$CTX" get nodes -o jsonpath='{.items[*].metadata.name}'	Using kubectl, list the names of this cluster's nodes.
+c2-metallb-pods	cluster2-agent	k8s-ops	llm-credentials	count	kubectl --context "$CTX" get pods -n metallb-system --no-headers | wc -l | tr -d ' '	Using kubectl, count the pods in the metallb-system namespace. Reply with the number.
+c2-kubevirt-deploys	cluster2-agent	k8s-ops	llm-credentials	all	kubectl --context "$CTX" get deploy -n kubevirt -o jsonpath='{.items[*].metadata.name}'	Using kubectl, list the names of the Deployments in the kubevirt namespace.
+mesh-daemonsets	mesh-sre-agent	sre-observability,k8s-ops	mesh-sre-agent-llm-credentials	all	kubectl --context "$CTX" get ds -n istio-system -o jsonpath='{.items[*].metadata.name}'	Using kubectl, list the names of the DaemonSets in the istio-system namespace.
+mesh-gateways	mesh-sre-agent	sre-observability,k8s-ops	mesh-sre-agent-llm-credentials	all	kubectl --context "$CTX" get gateways.gateway.networking.k8s.io -A -o jsonpath='{.items[*].metadata.name}'	Using kubectl, list the names of all gateways.gateway.networking.k8s.io resources in all namespaces.

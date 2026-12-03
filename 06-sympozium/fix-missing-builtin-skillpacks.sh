@@ -15,13 +15,16 @@
 set -euo pipefail
 
 SYMPOZIUM_NS="${SYMPOZIUM_NAMESPACE:-sympozium-system}"
+# KUBE_CONTEXT selects the cluster; unset keeps the current kubectl context.
 
-python3 - "$SYMPOZIUM_NS" <<'PYEOF'
+python3 - "$SYMPOZIUM_NS" "${KUBE_CONTEXT:-}" <<'PYEOF'
 import subprocess, sys, yaml
 
-ns = sys.argv[1]
+ns, ctx = sys.argv[1], sys.argv[2]
+KUBECTL = ["kubectl"] + (["--context", ctx] if ctx else [])
+HELM = ["helm"] + (["--kube-context", ctx] if ctx else [])
 manifest = subprocess.run(
-    ["helm", "get", "manifest", "sympozium", "-n", ns],
+    HELM + ["get", "manifest", "sympozium", "-n", ns],
     capture_output=True, text=True, check=True,
 ).stdout
 
@@ -37,7 +40,7 @@ if not builtin_skillpacks:
     sys.exit(0)
 
 existing = subprocess.run(
-    ["kubectl", "get", "skillpacks", "-n", ns, "-o", "name"],
+    KUBECTL + ["get", "skillpacks", "-n", ns, "-o", "name"],
     capture_output=True, text=True, check=True,
 ).stdout
 existing_names = {line.split("/", 1)[1] for line in existing.splitlines() if line}
@@ -52,5 +55,5 @@ names = ", ".join(d["metadata"]["name"] for d in missing)
 print(f"Re-applying {len(missing)} missing builtin SkillPack(s): {names}")
 
 payload = yaml.safe_dump_all(missing)
-subprocess.run(["kubectl", "apply", "-f", "-"], input=payload, text=True, check=True)
+subprocess.run(KUBECTL + ["apply", "-f", "-"], input=payload, text=True, check=True)
 PYEOF

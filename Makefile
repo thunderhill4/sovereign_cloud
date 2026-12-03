@@ -468,3 +468,33 @@ istio-adv-clean:
 .PHONY: istio-adv-prereqs istio-adv-install istio-adv-act1 istio-adv-act2 \
         istio-adv-act3 istio-adv-act4 istio-adv-act5 istio-adv-demo \
         istio-adv-verify istio-adv-clean
+
+# --- Staging replica + promotion (staging/README.md) -------------------------
+# replicate prod -> change the replica -> verify -> promote to prod (or roll back).
+# Only `promote` writes to cluster2; it refuses without a passing staging report.
+.PHONY: staging-up staging-replicate staging-parity staging-change staging-verify promote staging-down
+CHANGE ?=
+
+staging-up: ## Create the isolated staging Kind cluster (own docker network, prod's node image + MetalLB version)
+	bash staging/up.sh
+
+staging-replicate: ## Snapshot prod (read-only) and rebuild its agent layer on staging at prod's versions, then check parity
+	bash staging/replicate.sh
+
+staging-parity: ## Re-check that staging still matches the last prod snapshot
+	bash staging/parity.sh
+
+staging-change: ## Apply CHANGE=<id> (staging/changes/<id>.env) to staging
+	@test -n "$(CHANGE)" || { echo "usage: make staging-change CHANGE=<id>"; exit 1; }
+	bash staging/apply-change.sh kind-stg $(CHANGE)
+
+staging-verify: ## Verify CHANGE=<id> on staging and write staging/reports/<id>.json
+	@test -n "$(CHANGE)" || { echo "usage: make staging-verify CHANGE=<id>"; exit 1; }
+	bash staging/verify.sh $(CHANGE)
+
+promote: ## Gate, back up, apply CHANGE=<id> to prod, verify; roll back on failure
+	@test -n "$(CHANGE)" || { echo "usage: make promote CHANGE=<id>"; exit 1; }
+	bash staging/promote.sh $(CHANGE)
+
+staging-down: ## Delete the staging cluster and its docker network
+	bash staging/down.sh

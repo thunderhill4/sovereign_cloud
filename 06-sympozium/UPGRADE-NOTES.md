@@ -11,33 +11,59 @@ no longer applies: the `SympoziumInstance` objects were removed from
 
 ## How to upgrade
 
-`install-sympozium.sh` does **not** upgrade in place. Helm never upgrades CRDs in
-`crds/`, and the controller mutates its own built-in SkillPacks after install
-(`spec.sidecar.mountWorkspace`), so a plain `helm upgrade` conflicts. Apply the CRDs
-first, then upgrade server-side, **without `--wait`** (see 0.10.47 -> 0.10.57, item 2):
+Rehearse on the staging replica, then promote (`staging/README.md`):
 
 ```bash
-helm template sympozium-crds sympozium/sympozium-crds \
-  --version <VERSION> | kubectl apply --server-side --force-conflicts -f -
-helm upgrade sympozium sympozium/sympozium --version <VERSION> \
-  -n sympozium-system -f 06-sympozium/values.yaml \
-  --server-side=true --force-conflicts --timeout 12m
+make staging-up staging-replicate                  # replica at prod's real versions + parity
+make staging-change staging-verify CHANGE=<id>     # staging/changes/<id>.env
+make promote CHANGE=<id>                           # gated; rolls back on failure
 ```
+
+Both staging and prod run `06-sympozium/upgrade-sympozium.sh`, the scripted form of
+the procedure below. `install-sympozium.sh` does **not** upgrade in place. Helm never
+upgrades CRDs in `crds/`, and the controller mutates its own built-in SkillPacks
+after install (`spec.sidecar.mountWorkspace`), so a plain `helm upgrade` conflicts.
+The script:
+
+1. Guards the CRD diff: removals or type changes are refused (`ALLOW_CRD_CHANGE=1`),
+   since `helm rollback` never rolls CRDs back.
+2. Applies the CRDs server-side.
+3. Upgrades server-side, **without `--wait`** (see 0.10.47 -> 0.10.57, item 2).
+4. Runs the post-upgrade checklist: `fix-web-proxy-image.sh` (the image tag reverts to
+   the mutable `:latest` on every upgrade), `fix-missing-builtin-skillpacks.sh`
+   (admission-webhook race), then `sympozium-lb-setup.sh` (regenerated Services come
+   back as ClusterIP).
+5. Checks the per-run ServiceAccount identity with a SubjectAccessReview (see
+   0.10.57 -> 0.10.75, and the 2026-11-27 entry for why not `kubectl auth can-i`).
 
 Note `--server-side=true` (with a value): Helm 4 made `--server-side` take an argument,
 so a bare `--server-side --force-conflicts` fails with
 `invalid/unknown release server-side apply method: --force-conflicts`.
 
-### After ANY chart upgrade
+## Found by the first staging rehearsal (2026-11-27, 0.12.0 -> 0.12.2)
 
-1. `fix-web-proxy-image.sh`: the image tag reverts to the mutable `:latest` on every
-   upgrade (Helm re-applies the chart's own SkillPack default).
-2. `fix-missing-builtin-skillpacks.sh`: checks for the admission-webhook race; harmless
-   no-op if nothing is missing.
-3. `sympozium-lb-setup.sh`: the AgentRun controller recreates Services as ClusterIP when
-   it regenerates the serving Deployments.
-4. Re-check the per-run ServiceAccount identity (see 0.10.57 -> 0.10.75).
-5. `make sympozium-verify`.
+1. **A from-scratch install failed under Helm 4.** The chart applies its SkillPacks
+   before its own validating webhook serves. Helm 3 left a "deployed" release with
+   SkillPacks missing (the old "silently drops SkillPacks" symptom); Helm 4 fails the
+   whole install. `install-sympozium.sh` now waits for `sympozium-webhook` and
+   re-applies the same version, and repairs a release whose last revision failed.
+2. **Root cause of the "server Deployment not found" race (0.10.75 -> 0.10.87).**
+   `fix-web-proxy-image.sh` deleted serving AgentRuns with background cascade. The
+   Agent controller recreated each run while the old Deployment of the same name
+   still existed, then garbage collection deleted it and the new run failed. It now
+   deletes with `--cascade=foreground`: the run is gone only once its Deployment is.
+   The replica's serving runs reached `Serving` on the first attempt after that.
+3. **The identity check passed on cluster2 for the wrong reason.**
+   `kubectl auth can-i --as=<sympozium-run SA>` also carries `system:authenticated`,
+   and KubeVirt's own `kubevirt.io:default` grants VM reads to every authenticated
+   user, so it said "yes" even without the repo's binding. The check now sends a
+   SubjectAccessReview whose only group is `system:serviceaccounts:sympozium-system`,
+   with a negative control (Secrets must be denied).
+4. **Prod drift not visible in git:** a Helm `llm.model: llama3.2` (the repo's
+   `values.yaml` says `qwen2.5:7b`; the upgrade applies the repo's file, so it changes
+   on promote), the retired `ollama-warm` SympoziumSchedule still running every 4
+   minutes, and a leftover `skills-webhook-tls` Secret. All are listed in
+   `staging/parity-ignore.txt`.
 
 ## 0.10.47 -> 0.10.57
 

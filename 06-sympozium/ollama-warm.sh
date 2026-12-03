@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
-# Keep llama3.2 resident in Ollama so the first agent call doesn't race the
-# ~28s CPU cold-start. Sends a 1-token completion with keep_alive=24h.
+# Load AGENT_MODEL (model.env) into Ollama so the first agent call doesn't pay
+# the cold start. Sends a 1-token completion. With the host drop-in
+# (snippets/host-ollama/ollama-override.conf) the model then stays forever;
+# without it, keep_alive=24h applies.
 #
 # Idempotent — safe to run on every demo invocation.
 
 set -euo pipefail
 
 OLLAMA_URL="${OLLAMA_URL:-http://172.18.0.1:11434}"
-MODEL="${OLLAMA_MODEL:-llama3.2}"
+# shellcheck disable=SC1091
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/model.env"
+MODEL="${OLLAMA_MODEL:-$AGENT_MODEL}"
 
 echo "[warm] Checking Ollama at ${OLLAMA_URL}..."
 if ! curl -sf --max-time 5 "${OLLAMA_URL}/api/tags" > /dev/null; then

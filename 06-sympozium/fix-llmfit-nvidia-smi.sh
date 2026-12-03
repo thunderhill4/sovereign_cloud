@@ -20,6 +20,8 @@
 
 set -euo pipefail
 NODE_CONTAINER="${1:-cluster2-control-plane}"
+# KUBE_CONTEXT selects the cluster; unset keeps the current kubectl context.
+K="kubectl ${KUBE_CONTEXT:+--context $KUBE_CONTEXT}"
 SYMPOZIUM_NS="${SYMPOZIUM_NAMESPACE:-sympozium-system}"
 
 if ! command -v nvidia-smi &>/dev/null; then
@@ -51,16 +53,16 @@ echo "Wrote /opt/llmfit-shim/nvidia-smi on $NODE_CONTAINER."
 
 # Mount the shim dir into the daemon (idempotent: patch is a no-op if the
 # volume/mount already exist with the same values).
-if ! kubectl get ds sympozium-llmfit-daemon -n "$SYMPOZIUM_NS" &>/dev/null; then
+if ! $K get ds sympozium-llmfit-daemon -n "$SYMPOZIUM_NS" &>/dev/null; then
     echo "WARNING: DaemonSet sympozium-llmfit-daemon not found in $SYMPOZIUM_NS, skipping patch" >&2
     exit 0
 fi
-kubectl patch ds sympozium-llmfit-daemon -n "$SYMPOZIUM_NS" --type=strategic -p '{
+$K patch ds sympozium-llmfit-daemon -n "$SYMPOZIUM_NS" --type=strategic -p '{
   "spec": {"template": {"spec": {
     "volumes": [{"name": "nvidia-smi-shim", "hostPath": {"path": "/opt/llmfit-shim", "type": "Directory"}}],
     "containers": [{"name": "llmfit-daemon",
       "volumeMounts": [{"name": "nvidia-smi-shim", "mountPath": "/usr/local/sbin", "readOnly": true}]}]
   }}}
 }'
-kubectl rollout status ds sympozium-llmfit-daemon -n "$SYMPOZIUM_NS" --timeout=120s
+$K rollout status ds sympozium-llmfit-daemon -n "$SYMPOZIUM_NS" --timeout=120s
 echo "llmfit-daemon patched; it should now report: $GPU_NAME"
