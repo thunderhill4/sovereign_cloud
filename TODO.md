@@ -269,6 +269,59 @@ Note: the Sympozium API (`.212`) and the serving agents (`.213`/`.214`/`.222`)
   `ch10`–`ch18` scratch scripts and `measure-by-name.sh`) somewhere durable, so
   Appendix D and the chapters' "Open the repo" pointers resolve.
 
+## 10. Version upgrades (audited 14 December 2026, postponed)
+
+Pinned / running / latest stable at audit time. Re-check "latest" before
+starting; none of these has been tested here. Run anything marked *staging*
+through `staging/` (a `staging/changes/<name>.env` like `sympozium-0.12.2.env`).
+
+**Batch A: low risk**
+- [ ] **Sev3 — `ui/backend` client-go/apimachinery v0.37.0 → v0.37.4** (patch).
+- [ ] **Sev3 — Go toolchain 1.26.8 → 1.26.12** (`go.mod` says `go 1.26.0`; 1.27.5 also out).
+- [ ] **Sev4 — frontend npm minor/patch bumps:** react/react-dom 19.3.1, vite 8.4.3,
+  tailwindcss + `@tailwindcss/vite` 4.3.5, radix-ui 1.8.4, lucide-react 1.91.0,
+  react-router-dom 7.18.7, shadcn 4.24.1, typescript-eslint 8.75.0, others in range
+  (`npm outdated`). **Hold** the majors: eslint 10, TypeScript 7.
+- [ ] **Sev4 — host tools:** Helm 4.0.4 → 4.3.3; istioctl **1.28.0** → match the mesh.
+- [ ] **Sev3 — bring live clusters up to the repo pins:** cert-manager cluster2
+  v1.21.1 / **cluster1 v1.16.2** → v1.21.3; MetalLB **v0.14.9** (both) → pin v0.16.1
+  (latest v0.16.2). The clusters were never moved to these pins.
+- [ ] **Sev4 — fix stale pins:** `05-istio/install-istio-ambient.sh` `ISTIO_VERSION=1.28.0`;
+  Kiali pin `2.4.0` vs running v2.31 (latest v2.36.0).
+
+**Batch B: high value**
+- [ ] **Sev2 — Istio 1.31.1 → 1.32.1.** 1.32 is officially supported on Kubernetes
+  1.33–1.37, which ends the "deliberately unsupported on 1.37" state in `CLAUDE.md`.
+  Bump `07-istio-advanced/lib/common.sh`, re-run `make istio-adv-verify`. Check
+  Gateway API CRDs (v1.5.1 → v1.7.0 available) against what 1.32 expects.
+- [ ] **Sev3 — k3s v1.37.0+k3s1 → v1.37.3+k3s1.** Update both literals in
+  `bake-common.sh` plus `scripts/fetch-k3s-artifacts.sh` and
+  `03-target-cluster/cluster-template-vars.env`; rebake `:agent`/`:warm`; update the
+  hosted server image (`rancher/k3s:v1.37.0-k3s1`); re-measure time-to-ready.
+
+**Batch C: staging first**
+- [ ] **Sev2 — Sympozium 0.12.2 → 0.13.1** (cluster1 is still on **0.12.0**). 0.13.0
+  is **breaking**: a model key with a custom `baseURL` (host Ollama) needs
+  `kubectl annotate secret <name> sympozium.ai/model-key-origin=<origin>`; run-level
+  proxy/Secret/PVC volumes and `lifecycle.rbac` move onto the Agent; default
+  execution backend becomes Job. 0.13.1 wires NATS auth + ingress policy, so revisit
+  `nats.auth.enabled: false` and `agent-server-allow-eventbus.yaml`. Re-run the
+  per-run-SA RBAC check and `make sympozium-golden` afterwards.
+- [ ] **Sev3 — KubeVirt v1.9.0 → v1.10.0 + CDI v1.66.0 → v1.67.0.** Re-run
+  `make kubevirt-perf` after (cluster state).
+- [ ] **Sev3 — CAPI v1.14.2 → v1.15.0 (+ clusterctl), cluster-api-k3s v0.3.0 → v0.5.1.**
+  Riskiest: CAPK v0.11.2 is still the newest CAPK and already needs the local patch
+  to work under CAPI ≥1.11. Re-check `ReconcilerRateLimiting=false` and the
+  kube-rbac-proxy override (v0.16.0; latest v0.23.1). A newer k3s provider may fix the
+  dead proxy image and the `Available=False` item in §4.
+- [ ] **Sev4 — Act 4 inference extension v1.0.1 → v1.6.2; cluster1 Prometheus
+  v3.10.0 → v3.17.0.**
+
+**Blocked**
+- [ ] Kind node Kubernetes 1.37.0 → 1.37.4: no `kindest/node` image newer than
+  v1.37.0 is published (kind CLI v0.33.0 is current).
+- [ ] CAPK: no release newer than v0.11.2.
+
 ---
 
 *Generated 17 September 2026. Severity is a rough guide, not a commitment.
