@@ -5,9 +5,10 @@ import { SendHorizonal } from 'lucide-react';
 interface ChatInputProps {
   onSend: (message: string) => void;
   disabled?: boolean;
+  placeholder?: string;
 }
 
-export function ChatInput({ onSend, disabled }: ChatInputProps) {
+export function ChatInput({ onSend, disabled, placeholder = 'Ask about your cluster...' }: ChatInputProps) {
   const [value, setValue] = useState('');
 
   const handleSend = () => {
@@ -31,7 +32,7 @@ export function ChatInput({ onSend, disabled }: ChatInputProps) {
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Ask about your cluster..."
+          placeholder={placeholder}
           disabled={disabled}
           rows={1}
           className="flex-1 resize-none rounded-xl border border-input px-4 py-3 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"

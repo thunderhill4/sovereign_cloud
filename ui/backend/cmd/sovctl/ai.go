@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-var aiCmd = &command{name: "ai", summary: "AI mode: Sympozium agents, chat, approvals, configuration, console"}
+var aiCmd = &command{name: "ai", summary: "AI mode: Sympozium agents, chat, approvals, Agent Studio, configuration, console"}
 
 type chatMessage struct {
 	Role    string `json:"role"`
@@ -134,6 +134,7 @@ func handleProposal(p *proposal, autoApprove bool) error {
 
 func init() {
 	aiCmd.sub = []*command{
+		studioCmd,
 		{name: "agents", summary: "list the Sympozium agents chat can use",
 			run: func(args []string) error {
 				var r struct {
@@ -156,8 +157,8 @@ func init() {
 						seen[a.Name] = true
 						t.add(a.Name, map[bool]string{true: green("*"), false: ""}[a.Name == r.Default], dim(orDash(urls[a.Name])), a.Description)
 					}
-					// The backend lists SympoziumInstance CRs, a CRD newer charts dropped,
-					// so agents set up only by env URL would otherwise be invisible.
+					// The backend lists serving Agent CRs; this adds agents set up only
+					// by env URL, which have no Agent CR to list.
 					for _, a := range cfg.AI.Agents {
 						if !seen[a.Name] {
 							t.add(a.Name, "", dim(a.URL), dim("(configured by SYMPOZIUM_AGENT_URL_*)"))

@@ -1,4 +1,4 @@
-import type { KubeNode, Pod, VirtualMachine, KubeEvent, ClusterStatus, Namespace, DeployLogEntry, TargetClusterStatus, DVImage, RegistryImage, RegistryConfig, ScanRequest, ScanResult, RegistryScanRequest, RegistryScanResult, RulesResponse, ChatEnvelope, Proposal, PoolStatus, MeshGraph } from './types';
+import type { KubeNode, Pod, VirtualMachine, KubeEvent, ClusterStatus, Namespace, DeployLogEntry, TargetClusterStatus, DVImage, RegistryImage, RegistryConfig, ScanRequest, ScanResult, RegistryScanRequest, RegistryScanResult, RulesResponse, ChatEnvelope, Proposal, StudioAgent, PoolStatus, MeshGraph } from './types';
 
 const BASE = '/api/v1';
 
@@ -171,6 +171,33 @@ export const api = {
       body: JSON.stringify({ messages, ...(agent ? { agent } : {}) }),
     });
     if (!res.ok) throw new Error(`Chat error: ${res.status}`);
+    yield* parseEnvelopeStream(res);
+  },
+  listStudioAgents: () =>
+    fetchJSON<{ agents: StudioAgent[]; limit: number }>('/api/ai/studio/agents'),
+  deleteStudioAgent: async (name: string) => {
+    const res = await fetch(`/api/ai/studio/agents/${encodeURIComponent(name)}`, { method: 'DELETE' });
+    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `Delete failed: ${res.status}`);
+  },
+  createStudioAgents: async function* (description: string): AsyncGenerator<ChatEnvelope> {
+    const res = await fetch('/api/ai/studio/agents', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ description }),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `Create failed: ${res.status}`);
+    yield* parseEnvelopeStream(res);
+  },
+  studioChat: async function* (
+    agent: string,
+    messages: { role: 'user' | 'assistant'; content: string }[],
+  ): AsyncGenerator<ChatEnvelope> {
+    const res = await fetch('/api/ai/studio/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agent, messages }),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `Chat error: ${res.status}`);
     yield* parseEnvelopeStream(res);
   },
   executeAction: async function* (proposal: Proposal): AsyncGenerator<ChatEnvelope> {

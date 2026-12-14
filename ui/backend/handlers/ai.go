@@ -19,7 +19,7 @@ import (
 	k8sclient "kubeui/backend/k8s"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
 // ChatRequest is the incoming request from the frontend.
@@ -58,11 +58,13 @@ type oaiDelta struct {
 // Envelope is the typed SSE payload sent to the frontend in AI mode.
 // Each `data:` line is one Envelope JSON.
 type Envelope struct {
-	Type     string    `json:"type"`               // text | proposal | tool_step | error | done
-	Text     string    `json:"text,omitempty"`     // type=text
-	Proposal *Proposal `json:"proposal,omitempty"` // type=proposal
-	Step     *LogEntry `json:"step,omitempty"`     // type=tool_step (deploy LogEntry)
-	Error    string    `json:"error,omitempty"`    // type=error
+	Type     string       `json:"type"`               // text | proposal | tool_step | agent_created | run_stats | error | done
+	Text     string       `json:"text,omitempty"`     // type=text
+	Proposal *Proposal    `json:"proposal,omitempty"` // type=proposal
+	Step     *LogEntry    `json:"step,omitempty"`     // type=tool_step (deploy LogEntry)
+	Agent    *StudioAgent `json:"agent,omitempty"`    // type=agent_created (studio.go)
+	Stats    *RunStats    `json:"stats,omitempty"`    // type=run_stats (studio.go)
+	Error    string       `json:"error,omitempty"`    // type=error
 }
 
 // Proposal is a structured action the agent suggests; user confirms via /api/ai/action.
@@ -77,12 +79,6 @@ type Proposal struct {
 // Keeping this tight: any new agent-driven action must be added explicitly.
 var allowedActions = map[string]bool{
 	"deploy_target_cluster": true,
-}
-
-var sympoziumInstanceGVR = schema.GroupVersionResource{
-	Group:    "sympozium.ai",
-	Version:  "v1alpha1",
-	Resource: "sympoziuminstances",
 }
 
 func sympoziumNamespace() string {
@@ -497,7 +493,10 @@ func runDeployActionAsAI(w http.ResponseWriter, flusher http.Flusher, r *http.Re
 
 // ── Agent listing ─────────────────────────────────────────────────
 
-// HandleListAgents enumerates SympoziumInstance CRs with serving enabled.
+// HandleListAgents lists the Agent CRs that serve an OpenAI-compatible
+// endpoint (those with the web-endpoint skill), which is what /api/ai/chat
+// talks to. Studio agents have no endpoint and are listed by the studio API.
+// (It used to list SympoziumInstance CRs, a CRD the chart no longer ships.)
 // GET /api/ai/agents
 func HandleListAgents(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
@@ -513,35 +512,28 @@ func HandleListAgents(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
-	ns := sympoziumNamespace()
 	defaultAgent := getDefaultAgent()
-
-	list, err := k8sclient.DynamicClient.Resource(sympoziumInstanceGVR).Namespace(ns).List(ctx, metav1.ListOptions{})
-	if err != nil {
-		log.Printf("AI: list SympoziumInstances in %s: %v", ns, err)
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]interface{}{
-			"agents":  []agentInfo{{Name: defaultAgent, Description: "Default Sympozium agent"}},
-			"default": defaultAgent,
-		})
-		return
-	}
-
-	agents := make([]agentInfo, 0, len(list.Items))
-	for _, item := range list.Items {
-		name := item.GetName()
-		description := ""
-		if spec, ok := item.Object["spec"].(map[string]interface{}); ok {
-			if d, ok := spec["description"].(string); ok {
-				description = d
-			}
-			if serving, ok := spec["serving"].(map[string]interface{}); ok {
-				if enabled, ok := serving["enabled"].(bool); ok && !enabled {
+	agents := []agentInfo{}
+	var err error
+	if k8sclient.DynamicClient == nil {
+		err = fmt.Errorf("kubernetes client not initialised")
+	} else {
+		var list *unstructured.UnstructuredList
+		list, err = k8sclient.DynamicClient.Resource(agentGVR).Namespace(sympoziumNamespace()).List(ctx, metav1.ListOptions{})
+		if err == nil {
+			for _, item := range list.Items {
+				if !servesChat(&item) {
 					continue
 				}
+				agents = append(agents, agentInfo{Name: item.GetName(), Description: item.GetAnnotations()[studioDescAnnot]})
 			}
 		}
-		agents = append(agents, agentInfo{Name: name, Description: description})
+	}
+	if err != nil || len(agents) == 0 {
+		if err != nil {
+			log.Printf("AI: list Agents in %s: %v", sympoziumNamespace(), err)
+		}
+		agents = []agentInfo{{Name: defaultAgent, Description: "Default Sympozium agent"}}
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -549,6 +541,16 @@ func HandleListAgents(w http.ResponseWriter, r *http.Request) {
 		"agents":  agents,
 		"default": defaultAgent,
 	})
+}
+
+func servesChat(u *unstructured.Unstructured) bool {
+	skills, _, _ := unstructured.NestedSlice(u.Object, "spec", "skills")
+	for _, s := range skills {
+		if m, ok := s.(map[string]interface{}); ok && m["skillPackRef"] == "web-endpoint" {
+			return true
+		}
+	}
+	return false
 }
 
 // ── Dashboard login token ─────────────────────────────────────────

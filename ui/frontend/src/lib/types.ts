@@ -60,7 +60,29 @@ export interface ChatMessage {
   proposal?: Proposal;
   proposalStatus?: 'pending' | 'approved' | 'rejected';
   toolSteps?: DeployLogEntry[];
+  toolStepsLabel?: string;
+  runStats?: RunStats;
   timestamp: Date;
+}
+
+// Agent Studio (ui/backend/handlers/studio.go)
+export type StudioTarget = 'cluster2' | 'target-cluster' | 'none';
+
+export interface StudioAgent {
+  name: string;
+  description: string;
+  target: StudioTarget;
+  instructions?: string;
+  createdAt?: string;
+}
+
+export interface RunStats {
+  run: string;
+  phase: string;
+  toolCalls: number;
+  inputTokens: number;
+  outputTokens: number;
+  durationMs: number;
 }
 
 export interface Proposal {
@@ -74,6 +96,8 @@ export type ChatEnvelope =
   | { type: 'text'; text: string }
   | { type: 'proposal'; proposal: Proposal }
   | { type: 'tool_step'; step: DeployLogEntry }
+  | { type: 'agent_created'; agent: StudioAgent }
+  | { type: 'run_stats'; stats: RunStats }
   | { type: 'error'; error: string }
   | { type: 'done' };
 

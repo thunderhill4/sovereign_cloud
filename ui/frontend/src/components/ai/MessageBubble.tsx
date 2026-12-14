@@ -1,7 +1,7 @@
 import { cn } from '@/lib/utils';
 import { ResourceCard } from './ResourceCard';
-import type { ChatMessage, Proposal, DeployLogEntry } from '@/lib/types';
-import { User, Bot, CheckCircle2, XCircle, Rocket, Loader2 } from 'lucide-react';
+import type { ChatMessage, Proposal, DeployLogEntry, RunStats } from '@/lib/types';
+import { User, Bot, CheckCircle2, XCircle, Rocket, Loader2, Wrench, AlertTriangle } from 'lucide-react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -57,8 +57,10 @@ export function MessageBubble({ message, onApproveProposal, onRejectProposal }: 
         )}
 
         {message.toolSteps && message.toolSteps.length > 0 && (
-          <ToolSteps steps={message.toolSteps} />
+          <ToolSteps steps={message.toolSteps} label={message.toolStepsLabel} />
         )}
+
+        {message.runStats && <RunStatsFooter stats={message.runStats} />}
 
         {message.resources?.map((r, i) => <ResourceCard key={i} resource={r} />)}
       </div>
@@ -134,7 +136,24 @@ function ProposalCard({
   );
 }
 
-function ToolSteps({ steps }: { steps: DeployLogEntry[] }) {
+// Evidence under a studio answer. toolCalls == 0 is flagged: the reply was
+// written without running anything, so cluster facts in it are unverified.
+function RunStatsFooter({ stats }: { stats: RunStats }) {
+  const noTools = stats.phase === 'Succeeded' && stats.toolCalls === 0;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[11px] text-muted-foreground">
+      <span className={cn('inline-flex items-center gap-1', noTools && 'text-yellow-500')}>
+        {noTools ? <AlertTriangle className="h-3 w-3" /> : <Wrench className="h-3 w-3" />}
+        {noTools ? 'answered without running a tool' : `${stats.toolCalls} tool call${stats.toolCalls === 1 ? '' : 's'}`}
+      </span>
+      <span>{stats.inputTokens + stats.outputTokens} tokens</span>
+      {stats.durationMs > 0 && <span>{(stats.durationMs / 1000).toFixed(1)}s</span>}
+      <code className="rounded bg-muted px-1">{stats.run}</code>
+    </div>
+  );
+}
+
+function ToolSteps({ steps, label }: { steps: DeployLogEntry[]; label?: string }) {
   const last = steps[steps.length - 1];
   const finished = steps.some((s) => s.type === 'done');
   const failed = last?.type === 'error' || last?.message === 'failed';
@@ -155,7 +174,7 @@ function ToolSteps({ steps }: { steps: DeployLogEntry[] }) {
           <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
         )}
         <span>
-          🔧 deploy target cluster — {steps.length} log line{steps.length === 1 ? '' : 's'}
+          🔧 {label ?? 'deploy target cluster'} — {steps.length} log line{steps.length === 1 ? '' : 's'}
         </span>
       </summary>
       <div className="mt-2 max-h-72 overflow-auto font-mono text-[11px] leading-relaxed">

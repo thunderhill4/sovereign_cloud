@@ -219,9 +219,9 @@ Note: the Sympozium API (`.212`) and the serving agents (`.213`/`.214`/`.222`)
   Chapter 16; Appendix A/B.*
 - [ ] **Sev4 — `demo.sh` and `show-cluster.sh` narration is stale** (broken by the
   registry alias; describes the old topology). *Source: Chapter 5; `CLAUDE.md`.*
-- [ ] **Sev4 — kubeui's agent dropdown queries the removed `SympoziumInstance`
-  CRD** and falls back to listing only the default agent, so new agents never
-  appear. *Source: Chapter 13; `ui/backend/handlers/ai.go`.*
+- [x] **Fixed 15 December — kubeui's agent dropdown queried the removed
+  `SympoziumInstance` CRD**; it now lists `Agent` CRs with the `web-endpoint`
+  skill. *Source: Chapter 13; `ui/backend/handlers/ai.go`.*
 - [ ] **Sev4 — seven MetalLB addresses are reserved but unused, each named in
   3–10 files** (`.200`, `.211`, `.216`–`.220`). Retire the ones that are truly
   dead to avoid a future collision. *Source: Appendix B.*

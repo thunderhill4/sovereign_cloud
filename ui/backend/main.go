@@ -135,6 +135,10 @@ func main() {
 	mux.HandleFunc("/api/ai/chat", handlers.HandleAIChat)
 	mux.HandleFunc("/api/ai/agents", handlers.HandleListAgents)
 	mux.HandleFunc("/api/ai/action", handlers.HandleAIAction)
+	// Agent Studio: user-described agents, each chat message run as an AgentRun
+	mux.HandleFunc("/api/ai/studio/agents", handlers.HandleStudioAgents)
+	mux.HandleFunc("/api/ai/studio/agents/", handlers.HandleStudioAgent)
+	mux.HandleFunc("/api/ai/studio/chat", handlers.HandleStudioChat)
 
 	// Health check
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
