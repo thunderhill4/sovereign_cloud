@@ -77,7 +77,13 @@ function LogLine({ entry }: { entry: DeployLogEntry }) {
   if (entry.type === 'done') return null;
   return (
     <div className={`font-mono text-xs leading-5 ${style[entry.type] ?? 'text-gray-300'}`}>
-      <span className="text-gray-500 select-none mr-2">{entry.time}</span>
+      {entry.elapsed !== undefined ? (
+        <span className="text-gray-500 select-none mr-2 inline-block w-14 text-right tabular-nums" title={entry.time}>
+          +{entry.elapsed.toFixed(1)}s
+        </span>
+      ) : (
+        <span className="text-gray-500 select-none mr-2">{entry.time}</span>
+      )}
       {entry.message}
     </div>
   );

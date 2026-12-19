@@ -477,6 +477,7 @@ func buildStandby(claimAfter bool, predelete bool) {
 		deploy.finish("failed")
 		return
 	}
+	deploy.mark(markApplied)
 	if err := waitForTargetReady(2); err != nil {
 		pool.setBuildState("none", err.Error())
 		claimPending.Store(false)

@@ -143,6 +143,8 @@ export interface DeployLogEntry {
   type: 'step' | 'info' | 'success' | 'error' | 'warn' | 'done';
   message: string;
   time: string;
+  /** Seconds since the run started (deploy-family logs only). */
+  elapsed?: number;
 }
 
 export interface MachineInfo {
