@@ -281,7 +281,10 @@ import type {
  * This version keeps a carry buffer across chunks.
  */
 async function* streamSSE<T>(res: Response): AsyncGenerator<T> {
-  if (!res.ok) throw new Error(`API error: ${res.status} ${res.statusText}`);
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(body?.error ?? `API error: ${res.status} ${res.statusText}`);
+  }
   const reader = res.body?.getReader();
   if (!reader) return;
   const decoder = new TextDecoder();

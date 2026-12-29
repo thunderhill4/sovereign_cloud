@@ -127,6 +127,9 @@ func main() {
 	mux.HandleFunc("/api/v1/istio/identity-probe", handlers.HandleIstioIdentityProbe)
 	mux.HandleFunc("/api/v1/istio/failover", handlers.HandleIstioFailover)
 
+	// Live view of the terminal-run demos (read-only)
+	mux.HandleFunc("/api/v1/demos/", handlers.HandleDemoEvents)
+
 	// Security agent proxy
 	securityProxy := handlers.NewSecurityProxy()
 	mux.Handle("/api/v1/security/", securityProxy)

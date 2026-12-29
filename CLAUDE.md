@@ -476,6 +476,31 @@ silent with on-screen captions. Source is a Remotion project in `video/sympozium
 carry the `web-endpoint` skill (before, it queried the removed `SympoziumInstance` CRD and showed
 only the default agent). Its URL still comes from `SYMPOZIUM_AGENT_URL_MESH_SRE_AGENT` (`.222`).
 
+### Live demo pages (2026-12-30)
+
+Two demos are presented from a terminal while the dashboard shows them to the audience:
+
+| Script (`check` / `run`) | Page |
+|---|---|
+| `07-istio-advanced/demo-mesh-switch.sh` | Visual → Service Switch |
+| `06-sympozium/demo-gpu-sre.sh` | AI → On-call Demo |
+
+- The scripts append JSON events to `.demo-events/<demo>.jsonl` (gitignored) through
+  `scripts/lib/demo-events.sh`; the backend replays and follows the file at
+  `GET /api/v1/demos/{mesh-switch|gpu-sre}/events` (`handlers/demo_events.go`). Read-only: the pages
+  cannot start, stop or approve anything. The demos run the same with the dashboard closed.
+- Script and backend must share a host (`make ui`), not the in-cluster dashboard.
+- Multicluster's "Run failover" answers 409 while the mesh demo runs (same deployments).
+- To show something new, `emit <type> key=text key:=rawjson` in the script and handle the type in
+  `foldDemo` (`ui/frontend/src/lib/demoEvents.ts`). Tests: `bash scripts/lib/demo-events_test.sh`.
+- **Drain a remote cluster by withdrawing it first.** With a plain scale to 0 on cluster2, cluster1's
+  ztunnel keeps cluster2's east-west gateway as an `echo` endpoint until the pods are fully gone (30s
+  grace period) and ~40% of requests fail. Removing `istio.io/global` from cluster2's Service first moves
+  the traffic in ~1s with 0 lost (measured 2026-12-30). The script does this; `restore` puts the label back.
+- **The diagnosis passes only if it names the real broken image.** The 7B model invents one when it skips
+  the tool call: 12 of 19 single attempts passed, and every one that ran the command was right. Hence
+  `ATTEMPTS=3`. A rejected diagnosis is still possible on stage.
+
 ### Agent Studio (user-created agents, 2026-12-15)
 
 AI mode → **Agent Studio**: the user describes agents in plain English, the backend creates them,
