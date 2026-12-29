@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -455,16 +456,34 @@ func runScriptWithStream(script string) error {
 	}
 	pw.Close()
 
+	// kubectl can print one enormous line (a failed apply dumps the whole
+	// object), longer than bufio.Scanner's default 64 KiB. Scan() then stops,
+	// and closing the pipe kills the script with SIGPIPE mid-run. Allow long
+	// lines, show only the start of them, and drain whatever is left if a line
+	// is longer still.
 	scanner := bufio.NewScanner(pr)
+	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
+		if len(line) > maxStreamLine {
+			line = line[:maxStreamLine] + truncatedSuffix
+		}
 		if line != "" {
 			deploy.addLog("info", line)
 		}
 	}
+	if err := scanner.Err(); err != nil {
+		deploy.addLog("warn", "output not shown past here: "+err.Error())
+		_, _ = io.Copy(io.Discard, pr)
+	}
 	pr.Close()
 	return cmd.Wait()
 }
+
+// maxStreamLine caps one script output line in the deploy log.
+const maxStreamLine = 2000
+
+const truncatedSuffix = " … [truncated]"
 
 // frontDoorKubeconfig points a kubeconfig at the front door (activator.go).
 // tls-server-name keeps certificate verification against the address the API
@@ -721,9 +740,7 @@ func runDeployment(profile, image string) {
 			fail(err.Error())
 			return
 		}
-		if err := deleteTargetNodes(); err != nil {
-			deploy.addLog("warn", "could not clear stale target Nodes: "+err.Error())
-		}
+		clearStaleTargetNodes(deploy.addLog)
 	} else if warm {
 		tmplName = "03-target-cluster/target-cluster-warm.tmpl.yaml"
 		deploy.addLog("info", "Warm fast-path — seeding fixed CA + token secrets so KThrees adopts the baked material...")
@@ -1140,7 +1157,7 @@ func runIstioInstall() {
 
 	// ── Step 2: Install Istio ambient + sample ─────────────────────
 	deploy.addLog("step", "━━ Step 2/3: Install Istio Ambient + nginx sample ━━")
-	deploy.addLog("info", "Profile: ambient  |  Platform: k3s  |  Istio v1.24.3")
+	deploy.addLog("info", "Profile: ambient  |  Platform: k3s  |  Istio v1.28.0 (05-istio/install-istio-ambient.sh)")
 	deploy.addLog("info", "Components: istiod · istio-cni-node (DaemonSet) · ztunnel (DaemonSet)")
 	deploy.addLog("info", "Sample: nginx + sleep in namespace 'sample' (ambient mesh enrolled)")
 

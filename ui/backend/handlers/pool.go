@@ -455,9 +455,7 @@ func buildStandby(claimAfter bool, predelete bool) {
 			deploy.finish("failed")
 			return
 		}
-		if err := deleteTargetNodes(); err != nil {
-			deploy.addLog("warn", "could not clear stale target Nodes: "+err.Error())
-		}
+		clearStaleTargetNodes(deploy.addLog)
 	} else if strings.Contains(manifest, "target-cluster-warm") {
 		// Warm manifest needs the fixed CA/token secrets seeded first so KThrees
 		// adopts the material already baked into the :warm image (no CA conflict,
