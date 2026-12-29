@@ -1,9 +1,10 @@
-import { Network, DoorOpen, Route, ShieldCheck, Globe2, Bot, Activity, Zap, BrainCircuit } from 'lucide-react';
+import { Network, DoorOpen, Route, ShieldCheck, Globe2, Bot, Activity, Zap, BrainCircuit, ArrowLeftRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 /**
  * Nav mirrors the five acts in 07-istio-advanced/, so what is on screen lines up
- * with what the demo scripts do. `demo` is the legacy 05-istio ServiceEntry
+ * with what the demo scripts do. `service-switch` follows demo-mesh-switch.sh
+ * live while it is presented from a terminal. `demo` is the legacy 05-istio ServiceEntry
  * walkthrough, kept deliberately as the "before" picture.
  */
 const navItems = [
@@ -15,6 +16,7 @@ const navItems = [
   { label: 'Multicluster', icon: Globe2, path: 'multicluster', act: '3' },
   { label: 'AI Gateway', icon: Bot, path: 'ai-gateway', act: '4' },
   { label: 'Observability', icon: Activity, path: 'observability', act: '5' },
+  { label: 'Service Switch', icon: ArrowLeftRight, path: 'service-switch', act: '' },
   { label: 'Legacy Demo', icon: Zap, path: 'demo', act: '' },
 ];
 

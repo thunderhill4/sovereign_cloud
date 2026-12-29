@@ -58,3 +58,15 @@ func TestCPModeDefaults(t *testing.T) {
 		t.Error("imageVariants has no hosted entry")
 	}
 }
+
+// Deploy on a cluster that is already up must not delete its Nodes: the
+// kubelets re-register with new pod CIDRs and every running pod (CoreDNS
+// included) is left on a dead subnet. Clear Nodes only when no Cluster exists.
+func TestShouldClearStaleNodes(t *testing.T) {
+	if shouldClearStaleNodes(true) {
+		t.Error("cleared the Nodes of a Cluster that exists")
+	}
+	if !shouldClearStaleNodes(false) {
+		t.Error("left ghost Nodes with no Cluster behind them")
+	}
+}

@@ -5,8 +5,8 @@
 # Default here targets an Ollama instance reachable from cluster2 — adjust to
 # your environment (localhost:11434 only works if the pod can route to the host).
 #
-# For a remote provider (Anthropic / OpenAI / Azure), set `apiKey` and update
-# `baseURL` accordingly.
+# Runtime sovereignty: this must stay a local endpoint. No hosted provider is
+# supported here (Architecture Constraint 1).
 llm:
   provider: ollama
   # In-cluster shim Service (06-sympozium/host-ollama-service.yaml) whose
@@ -14,8 +14,8 @@ llm:
   # pods can't dial the gateway directly under kindnet NetworkPolicy
   # enforcement; the Service IP path is covered by `sympozium-allow-ollama`.
   baseURL: http://host-ollama.sympozium-system.svc.cluster.local:11434/v1
-  model: llama3.2
-  # apiKey: ""                    # required for OpenAI/Anthropic; unused for Ollama
+  # Must equal AGENT_MODEL in model.env (scripts/check-model-consistency.sh).
+  model: qwen2.5:7b
 
 # Control plane components.
 apiserver:

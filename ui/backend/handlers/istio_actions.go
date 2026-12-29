@@ -267,6 +267,12 @@ func HandleIstioFailover(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
+	// demo-mesh-switch.sh scales the same deployments; two at once would undo
+	// each other's changes in front of an audience.
+	if demoRunning("mesh-switch") {
+		writeError(w, http.StatusConflict, "the Service Switch demo is running; wait for it to finish")
+		return
+	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeError(w, http.StatusInternalServerError, "streaming unsupported")

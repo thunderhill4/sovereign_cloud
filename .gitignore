@@ -9,3 +9,6 @@ bin/
 # Remotion explainer video project
 video/*/node_modules/
 video/*/out/
+
+# Live demo runs (scripts/lib/demo-events.sh)
+.demo-events/

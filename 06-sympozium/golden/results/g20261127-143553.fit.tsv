@@ -1,0 +1,2 @@
+model	digest	sizeBytes	sizeVramBytes	gpuPct	ctx	nvidiaUsedMiB	nvidiaTotalMiB
+qwen2.5:7b	845dbda0ea48	5009718639	188240363	4	4096	4471	6141

@@ -19,10 +19,10 @@ set -euo pipefail
 
 OLLAMA_URL="${OLLAMA_URL:-http://172.18.0.1:11434}"
 
-# name  base  num_ctx
-VARIANTS=(
-    "qwen3-16k:8b qwen3:8b 16384"
-)
+# Variants ("name base num_ctx") live in model.env, next to AGENT_MODEL.
+# shellcheck disable=SC1091
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/model.env"
+VARIANTS=("${MODEL_VARIANTS[@]}")
 
 if ! curl -sf --max-time 5 "${OLLAMA_URL}/api/tags" > /dev/null; then
     echo "[models] ERROR: Ollama not reachable at ${OLLAMA_URL}" >&2
@@ -55,5 +55,12 @@ for v in "${VARIANTS[@]}"; do
         | grep -q '"success"' \
         || { echo "[models] ERROR: create of ${name} failed" >&2; exit 1; }
 done
+
+# Provenance: print the digest of every model on the host, so a result can be
+# tied to exact weights (Strategy doc section 4, item 7).
+echo "[models] digests:"
+curl -sf --max-time 10 "${OLLAMA_URL}/api/tags" \
+    | python3 -c 'import sys,json
+for m in json.load(sys.stdin).get("models",[]): print("   %-22s %s" % (m["name"], m.get("digest","")[:16]))' || true
 
 echo "[models] OK"

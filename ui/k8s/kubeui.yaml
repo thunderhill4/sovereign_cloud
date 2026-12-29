@@ -28,8 +28,39 @@ rules:
     resources: ["clusters", "machines", "machinedeployments"]
     verbs: ["get", "list", "watch"]
   - apiGroups: ["sympozium.ai"]
-    resources: ["sympoziuminstances"]
+    resources: ["agents"]
     verbs: ["get", "list", "watch"]
+---
+# Agent Studio (handlers/studio.go): create/delete user agents and run each
+# chat message as an AgentRun, only in the Sympozium namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kubeui-agent-studio
+  namespace: sympozium-system
+rules:
+  - apiGroups: ["sympozium.ai"]
+    resources: ["agents", "agentruns"]
+    verbs: ["get", "list", "create", "delete", "deletecollection"]
+  # Each studio agent gets its own copy of the model key (owned by the Agent,
+  # so it is garbage-collected with it): read the default key, create the copy.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kubeui-agent-studio
+  namespace: sympozium-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kubeui-agent-studio
+subjects:
+  - kind: ServiceAccount
+    name: kubeui-backend
+    namespace: kubeui
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -108,6 +139,12 @@ spec:
               value: "http://sympozium-apiserver.sympozium-system.svc.cluster.local:8080"
             - name: SECURITY_AGENT_URL
               value: "http://security-agent.kubeui.svc.cluster.local:8082"
+            # Agent Studio turns descriptions into agent specs with this model.
+            # Keep AGENT_MODEL in step with 06-sympozium/model.env.
+            - name: STUDIO_OLLAMA_URL
+              value: "http://host-ollama.sympozium-system.svc.cluster.local:11434"
+            - name: AGENT_MODEL
+              value: "qwen2.5:7b"
           ports:
             - containerPort: 8080
               name: http

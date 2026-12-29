@@ -179,6 +179,8 @@ LAYA_URL="$LAYA_URL" \
 LAYA_API_KEY="$LAYA_API_KEY" \
 LAYA_BLOCK_THRESHOLD="$LAYA_BLOCK_THRESHOLD" \
 AI_CHAT_TIMEOUT="${AI_CHAT_TIMEOUT:-5m}" \
+AGENT_MODEL="${AGENT_MODEL:-$(. "$SCRIPT_DIR/06-sympozium/model.env"; echo "$AGENT_MODEL")}" \
+STUDIO_OLLAMA_URL="${STUDIO_OLLAMA_URL:-http://localhost:11434}" \
 CLAUDE_DIR="$SCRIPT_DIR" \
 go run . &
 BACKEND_PID=$!
@@ -188,7 +190,7 @@ if [[ "${RUN_SECURITY_AGENT:-}" == "1" ]]; then
   cd "$SCRIPT_DIR/ui/security"
   OPA_POLICIES_DIR=./opa/policies \
   OLLAMA_URL="${OLLAMA_URL:-http://localhost:11434}" \
-  OLLAMA_MODEL="${OLLAMA_MODEL:-gemma2:9b}" \
+  OLLAMA_MODEL="${OLLAMA_MODEL:-$(. "$SCRIPT_DIR/06-sympozium/model.env"; echo "$AGENT_MODEL")}" \
   go run . &
   SECURITY_PID=$!
   cd "$SCRIPT_DIR"

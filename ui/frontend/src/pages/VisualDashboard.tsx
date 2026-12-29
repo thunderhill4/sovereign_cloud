@@ -5,6 +5,7 @@ import { WaypointView } from '@/components/visual/istio/WaypointView';
 import { MulticlusterView } from '@/components/visual/istio/MulticlusterView';
 import { AIGatewayView } from '@/components/visual/istio/AIGatewayView';
 import { ObservabilityView } from '@/components/visual/istio/ObservabilityView';
+import { ServiceSwitchDemo } from '@/components/visual/istio/ServiceSwitchDemo';
 import { CommandCenter } from '@/components/visual/CommandCenter';
 import { CrossClusterDemo } from '@/components/visual/CrossClusterDemo';
 
@@ -44,6 +45,8 @@ export function VisualDashboard({ activePath }: VisualDashboardProps) {
       return <AIGatewayView />;
     case 'observability':
       return <ObservabilityView />;
+    case 'service-switch':
+      return <ServiceSwitchDemo />;
     case 'demo':
       return <CrossClusterDemo />;
     default:

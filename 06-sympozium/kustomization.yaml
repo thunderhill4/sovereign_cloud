@@ -1,4 +1,9 @@
-# Phase 0 core bundle: policies + always-on warm schedule + cluster2-agent.
+# Phase 0 core bundle: policies + cluster2-agent + mesh-sre-agent.
+#
+# Warmth no longer comes from schedules/ollama-warm.yaml (an AgentRun every
+# 4 min); the host Ollama keeps AGENT_MODEL resident itself - see
+# snippets/host-ollama/ollama-override.conf. If the old schedule is still in the
+# cluster: kubectl delete sympoziumschedule ollama-warm -n sympozium-system
 #
 # Apply:    kubectl apply -k 06-sympozium/
 # Teardown: kubectl delete -k 06-sympozium/ --ignore-not-found
@@ -15,7 +20,6 @@ namespace: sympozium-system
 resources:
   - policies/sandbox-restricted.yaml
   - policies/target-reach.yaml
-  - schedules/ollama-warm.yaml
   - host-ollama-service.yaml
   - agent-egress-ollama.yaml
   - agent-server-allow-eventbus.yaml

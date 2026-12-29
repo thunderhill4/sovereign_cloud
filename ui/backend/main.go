@@ -127,6 +127,9 @@ func main() {
 	mux.HandleFunc("/api/v1/istio/identity-probe", handlers.HandleIstioIdentityProbe)
 	mux.HandleFunc("/api/v1/istio/failover", handlers.HandleIstioFailover)
 
+	// Live view of the terminal-run demos (read-only)
+	mux.HandleFunc("/api/v1/demos/", handlers.HandleDemoEvents)
+
 	// Security agent proxy
 	securityProxy := handlers.NewSecurityProxy()
 	mux.Handle("/api/v1/security/", securityProxy)
@@ -135,6 +138,10 @@ func main() {
 	mux.HandleFunc("/api/ai/chat", handlers.HandleAIChat)
 	mux.HandleFunc("/api/ai/agents", handlers.HandleListAgents)
 	mux.HandleFunc("/api/ai/action", handlers.HandleAIAction)
+	// Agent Studio: user-described agents, each chat message run as an AgentRun
+	mux.HandleFunc("/api/ai/studio/agents", handlers.HandleStudioAgents)
+	mux.HandleFunc("/api/ai/studio/agents/", handlers.HandleStudioAgent)
+	mux.HandleFunc("/api/ai/studio/chat", handlers.HandleStudioChat)
 
 	// Health check
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {

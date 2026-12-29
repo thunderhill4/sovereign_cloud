@@ -302,7 +302,7 @@ make registry     # inspect images in local registry at 172.18.0.2:5000
 
 **Page components (`src/pages/`):**
 - `SREDashboard.tsx` — Routes to SRE sub-views based on `activePath`
-- `AIChat.tsx` — Renders `AgentConsole` (`src/components/ai/AgentConsole.tsx`): full-page iframe of the de-branded agent console at `<same-hostname>:8081` (the backend's console proxy — vendor top bar hidden, login/namespace pre-seeded; all dashboard side panes work)
+- `AIChat.tsx` — Two tabs: **Agent Studio** (`src/components/ai/AgentStudio.tsx`, see "Agent Studio" below) and **Console**, which renders `AgentConsole` (`src/components/ai/AgentConsole.tsx`): full-page iframe of the de-branded agent console at `<same-hostname>:8081` (the backend's console proxy — vendor top bar hidden, login/namespace pre-seeded; all dashboard side panes work)
 - `VisualDashboard.tsx` — Routes to visual sub-views based on `visualPath`
 
 **SRE components (`src/components/sre/`):**
@@ -349,7 +349,10 @@ make registry     # inspect images in local registry at 172.18.0.2:5000
 | GET | `/api/v1/virtualmachines/{ns}/{name}` | Single VM |
 | GET | `/api/v1/terminal` | Web terminal (WebSocket → PTY shell; one shell per connection/tab) |
 | POST | `/api/ai/chat` | Proxy to Sympozium agent (SSE stream, OpenAI-compat) |
-| GET | `/api/ai/agents` | List available Sympozium agents (SympoziumInstance CRs) |
+| GET | `/api/ai/agents` | List serving Sympozium agents (`Agent` CRs with the `web-endpoint` skill) |
+| GET / POST | `/api/ai/studio/agents` | Agent Studio: list studio agents / create up to 3 from `{"description"}` (SSE) |
+| DELETE | `/api/ai/studio/agents/{name}` | Delete a studio agent (refused unless it carries `kubeui.local/studio=true`) |
+| POST | `/api/ai/studio/chat` | Run one studio chat message as an `AgentRun` (SSE: steps, answer, `run_stats`) |
 | ANY | `:8081/*` (separate port) | De-branding reverse proxy to the Sympozium dashboard (`handlers/dashboard_proxy.go`): hides the vendor top bar via injected CSS, pre-seeds `sympozium_token`/`sympozium_namespace` in localStorage; separate port because the SPA's absolute `/assets` + `/api/v1` paths would collide with kubeui's routes |
 | GET | `/healthz` | Health check |
 
@@ -395,6 +398,21 @@ TARGET_CP_MODE=hosted             # or vm; see "Hosted control plane"
 POOL_IDLE_TTL=1h
 TARGET_FRONTDOOR_ADDR=172.18.0.1:16443
 ```
+
+### Model selection and the golden set (2026-11-16)
+
+- **One model.** `06-sympozium/model.env` holds `AGENT_MODEL`; the three Agent CRs, `values.yaml`,
+  `ollama-warm.sh`, the security agent default in `run-ui.sh` and Act 4 must all name it.
+  `make sympozium-model-check` fails on drift. Change it only with
+  `bash 06-sympozium/set-agent-model.sh <tag>`.
+- **Golden set** (`06-sympozium/golden/`, `make sympozium-golden`): a run passes only when
+  `status.tokenUsage.toolCalls >= 1` and the answer contains ground truth fetched by `kubectl` at
+  the same moment. `make sympozium-golden-matrix` compares the candidates and records each one's
+  CPU/GPU split; the decision rule is in `golden/README.md`. **The agents still run the
+  4k-context `qwen2.5:7b` until that matrix has been run and committed.**
+- **Warmth** is host-level now (`snippets/host-ollama/ollama-override.conf`); the `ollama-warm`
+  schedule is out of the kustomize bundle. `make sympozium-verify` is the post-install and
+  post-upgrade check. The skills-webhook is no longer installed.
 
 ### `mesh-sre-agent` — Istio ambient mesh observability
 
@@ -454,10 +472,68 @@ overview of all three agents (platform, Agent CR anatomy, one question's path, g
 silent with on-screen captions. Source is a Remotion project in `video/sympozium-explainer/`
 (`npm run studio` to preview, `make motion-video` to re-render; uses the host's Chrome).
 
-**Not in kubeui's agent dropdown.** `HandleListAgents` still queries the removed
-`SympoziumInstance` CRD and falls back to listing only `SYMPOZIUM_DEFAULT_AGENT`, so
-new `Agent` CRs never appear there. Reachable directly on `.222` or via
-`SYMPOZIUM_AGENT_URL_MESH_SRE_AGENT`.
+**In kubeui's agent dropdown since 2026-12-15**: `HandleListAgents` now lists `Agent` CRs that
+carry the `web-endpoint` skill (before, it queried the removed `SympoziumInstance` CRD and showed
+only the default agent). Its URL still comes from `SYMPOZIUM_AGENT_URL_MESH_SRE_AGENT` (`.222`).
+
+### Live demo pages (2026-12-30)
+
+Two demos are presented from a terminal while the dashboard shows them to the audience:
+
+| Script (`check` / `run`) | Page |
+|---|---|
+| `07-istio-advanced/demo-mesh-switch.sh` | Visual → Service Switch |
+| `06-sympozium/demo-gpu-sre.sh` | AI → On-call Demo |
+
+- The scripts append JSON events to `.demo-events/<demo>.jsonl` (gitignored) through
+  `scripts/lib/demo-events.sh`; the backend replays and follows the file at
+  `GET /api/v1/demos/{mesh-switch|gpu-sre}/events` (`handlers/demo_events.go`). Read-only: the pages
+  cannot start, stop or approve anything. The demos run the same with the dashboard closed.
+- Script and backend must share a host (`make ui`), not the in-cluster dashboard.
+- Multicluster's "Run failover" answers 409 while the mesh demo runs (same deployments).
+- To show something new, `emit <type> key=text key:=rawjson` in the script and handle the type in
+  `foldDemo` (`ui/frontend/src/lib/demoEvents.ts`). Tests: `bash scripts/lib/demo-events_test.sh`.
+- **Drain a remote cluster by withdrawing it first.** With a plain scale to 0 on cluster2, cluster1's
+  ztunnel keeps cluster2's east-west gateway as an `echo` endpoint until the pods are fully gone (30s
+  grace period) and ~40% of requests fail. Removing `istio.io/global` from cluster2's Service first moves
+  the traffic in ~1s with 0 lost (measured 2026-12-30). The script does this; `restore` puts the label back.
+- **The diagnosis passes only if it names the real broken image.** The 7B model invents one when it skips
+  the tool call: 12 of 19 single attempts passed, and every one that ran the command was right. Hence
+  `ATTEMPTS=3`. A rejected diagnosis is still possible on stage.
+
+### Agent Studio (user-created agents, 2026-12-15)
+
+AI mode → **Agent Studio**: the user describes agents in plain English, the backend creates them,
+the user chats with one. `ui/backend/handlers/studio.go`; CLI `sovctl ai studio create|ls|rm|chat`.
+
+- **The LLM only proposes.** Host Ollama (`STUDIO_OLLAMA_URL`, default `http://localhost:11434`;
+  model `AGENT_MODEL`, which `run-ui.sh` reads from `model.env`) returns
+  `{name, description, instructions, target}` under a JSON schema. The server picks everything else:
+  `target` → SkillPack (`cluster2` → `k8s-ops`, `target-cluster` → `target-k8s-ops`, anything else →
+  no skills), `policyRef: sandbox-restricted`, model/baseURL copied from `SYMPOZIUM_DEFAULT_AGENT`,
+  a DNS-safe `studio-` name, a fixed preamble above the user's instructions; 3 agents per request,
+  10 in total. The Laya guard (`guardMessage`) screens both the description and every chat message.
+- **No serving endpoint.** Studio agents have no `web-endpoint` skill, so no Deployment and no MetalLB
+  IP. Each chat message is one `AgentRun` built like `06-sympozium/golden/run.sh` builds them (explicit
+  `agentId`, `sessionKey`, `model`, `skills`, `systemPrompt`), with earlier turns folded into `task`
+  (6000-char budget). The run is deleted after its answer is read. Expect ~10-60s per message.
+- **Each agent needs its own model-key Secret** (0.11+ webhook: `model key Secret "llm-credentials"
+  belongs to Agent/cluster2-agent`). The studio copies the default key into
+  `<agent>-llm-credentials`, owned by the Agent, so deleting the agent garbage-collects it.
+- **Empty answers.** The first 3 live runs all came back with an empty `status.result`, so the handler
+  now waits up to 15s for a result after `Succeeded` before it deletes the run. That is a guard, not a
+  proven root cause: the next 3 runs answered, then one UI run was empty again with `toolCalls: 0` and
+  ~30 output tokens (most likely the model emitting something the runner drops). The UI asks the user to
+  resend. To dig in, rerun with `cleanup: keep` and read the agent container log.
+- **Measured 2026-12-15** (golden rule: tool call + the `kubectl` ground truth in the answer): "how many
+  pods in `kubevirt`" passed 1 of 3. All 3 runs succeeded with 1 real tool call; the failures were
+  qwen2.5:7b answering in Chinese and printing its tool call as text, the same 7B limits noted above.
+  The UI marks `toolCalls == 0` answers as "answered without running a tool".
+- A no-skill agent still sees built-in tools; a call has no sidecar and times out (~40s), which the
+  `none` preamble tries to prevent.
+- In-cluster deploy: `ui/k8s/kubeui.yaml` adds Role `kubeui-agent-studio` (agents/agentruns
+  get/list/create/delete, secrets get/create in `sympozium-system`) and `STUDIO_OLLAMA_URL` pointing at
+  the `host-ollama` Service.
 
 ### Warm Pool (pre-deployed standby)
 
@@ -720,7 +796,7 @@ The UI is deployed to the `kubeui` namespace on cluster2 (`ui/k8s/kubeui.yaml`):
   `POST /api/v1/runs` chat run returned the real node name `cluster2-control-plane`.
   Original 0.10.38 description follows.
 - **Chat/dashboard AgentRuns get no skill sidecar, so tool calls silently go nowhere** ("It seems there might be an issue with the skill sidecar..." is the model giving up, not a real sidecar crash). Root cause: `POST /api/v1/runs` (what the dashboard chat and kubeui's `/api/ai/chat` proxy both create runs through) never sets `spec.skills` — nothing in 0.10.38 propagates an agent's tools into runs spawned on its behalf. A run without `spec.skills` gets only the `agent` + `ipc-bridge` containers, no `k8s-ops` sidecar to execute `kubectl`/`virtctl`. Fixed by `06-sympozium/skills-webhook/`: a mutating admission webhook (`MutatingWebhookConfiguration agentrun-skills-injector`, `failurePolicy: Ignore`) that patches `spec.skills` onto CREATEd AgentRuns when `spec.mode == "task"` and `spec.skills` is empty, choosing the SkillPack **per agent** via `INJECT_SKILL_MAP` (default `cluster2-agent=k8s-ops,target-cluster-agent=target-k8s-ops`). `cluster2-agent` gets `k8s-ops` (in-cluster SA → cluster2 API); `target-cluster-agent` gets `target-k8s-ops` (mounts the `target-cluster-kubeconfig` Secret → reaches *inside* the target k3s cluster at `172.18.255.215:6443`). Deploy: `06-sympozium/skills-webhook/build-and-deploy.sh` (builds the Go binary + image, `kind load docker-image` into cluster2, applies `deploy.yaml`; TLS via a self-signed cert-manager `Issuer`+`Certificate`, CA auto-injected via `cert-manager.io/inject-ca-from`). Verified: a `curl POST /api/v1/runs` with no `skills` field came back with real `kubectl get nodes` output instead of the sidecar-error text. Separately, weaker local models (llama3.2) can still emit a malformed tool call as raw text even with the sidecar present — that's the existing 7B tool-calling limitation, not this bug.
-- **STALE as of a from-scratch rebuild against the currently-published chart**: `sympoziuminstances.sympozium.ai` is no longer shipped as a CRD at all (verified absent on chart versions 0.10.38 through 0.10.47 pulled fresh from `https://deploy.sympozium.ai/charts`) — applying one now fails admission outright (`no matches for kind "SympoziumInstance"`). The `SympoziumInstance` documents in `cluster2-agent.yaml`/`target-cluster-agent.yaml` referenced above have been removed; only the `Agent` CRs remain. kubeui's agent dropdown (`ui/backend/handlers/ai.go` `HandleListAgents`) still queries the (now-nonexistent) CRD, gets an error, and falls back to listing just `SYMPOZIUM_DEFAULT_AGENT` — functional but no longer auto-discovers other agents. `install-sympozium.sh` pinned `--version 0.10.38` at the time; that pin has since moved to 0.10.47 and then 0.10.57 (see the dated entry below) as each was verified against this file. Chart upgrades should be re-verified against this file before trusting it blind — do not assume `latest` is safe just because a past jump was.
+- **STALE as of a from-scratch rebuild against the currently-published chart**: `sympoziuminstances.sympozium.ai` is no longer shipped as a CRD at all (verified absent on chart versions 0.10.38 through 0.10.47 pulled fresh from `https://deploy.sympozium.ai/charts`) — applying one now fails admission outright (`no matches for kind "SympoziumInstance"`). The `SympoziumInstance` documents in `cluster2-agent.yaml`/`target-cluster-agent.yaml` referenced above have been removed; only the `Agent` CRs remain. kubeui's agent dropdown (`ui/backend/handlers/ai.go` `HandleListAgents`) used to query the (now-nonexistent) CRD and fall back to just `SYMPOZIUM_DEFAULT_AGENT`; fixed 2026-12-15 to list serving `Agent` CRs. `install-sympozium.sh` pinned `--version 0.10.38` at the time; that pin has since moved to 0.10.47 and then 0.10.57 (see the dated entry below) as each was verified against this file. Chart upgrades should be re-verified against this file before trusting it blind — do not assume `latest` is safe just because a past jump was.
 - **Upgraded 0.10.47 -> 0.10.57 (2026-09-09, latest published at the time).** CRDs and
   `Agent`/`AgentRun.spec.skills`/`policyRef` schemas are unchanged (purely additive:
   `agentruntimes`, `agentrunturns`, `cellntools(submissions)`, `harnesssessions`,

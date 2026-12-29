@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -112,6 +113,27 @@ func directTargetKubeconfig() (string, error) {
 		return "", err
 	}
 	return kc, nil
+}
+
+// shouldClearStaleNodes: the Nodes on the resident server are ghosts only
+// when no Cluster is behind them. Deleting the Nodes of a live cluster makes
+// the kubelets re-register with new pod CIDRs, and every pod already running
+// (CoreDNS included) is left on a subnet that no longer routes.
+func shouldClearStaleNodes(clusterExists bool) bool { return !clusterExists }
+
+// clearStaleTargetNodes runs before a build: it removes Nodes a failed
+// teardown left behind, and leaves a running cluster's Nodes alone.
+func clearStaleTargetNodes(logf func(t, msg string)) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	exists, _ := targetClusterState(ctx)
+	if !shouldClearStaleNodes(exists) {
+		logf("info", "Target cluster already exists — keeping its Nodes")
+		return
+	}
+	if err := deleteTargetNodes(); err != nil {
+		logf("warn", "could not clear stale target Nodes: "+err.Error())
+	}
 }
 
 // deleteTargetNodes removes the agents' Node objects from the resident server

@@ -1,0 +1,15 @@
+### qwen2.5:7b c2-nodes r1
+The name of the node in this cluster is `stg-control-plane`.
+
+### qwen2.5:7b c2-nodes r2
+The names of the nodes in this cluster are:
+
+```
+stg-control-plane
+``` 
+
+This indicates that there is at least one node in the cluster, and its name is `stg-control-plane`.
+
+### qwen2.5:7b c2-nodes r3
+The cluster has one node named `stg-control-plane`, and it is currently in a `Ready` state.
+

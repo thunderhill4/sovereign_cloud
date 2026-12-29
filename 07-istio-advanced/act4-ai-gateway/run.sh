@@ -64,7 +64,7 @@ else
   fi
 
   info "OpenAI-compatible completion through the gateway (may take ~30s cold)…"
-  MODEL="${ACT4_MODEL:-qwen3.5:4b}"
+  MODEL="${ACT4_MODEL:-qwen2.5:7b}"  # = AGENT_MODEL (06-sympozium/model.env); another model would evict it from the 6 GB GPU
   resp=$(curl -s --max-time 300 "http://${AI_IP}/v1/chat/completions" \
     -H 'Content-Type: application/json' \
     -d "{\"model\":\"${MODEL}\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with exactly: ok\"}],\"stream\":false}" 2>/dev/null || true)

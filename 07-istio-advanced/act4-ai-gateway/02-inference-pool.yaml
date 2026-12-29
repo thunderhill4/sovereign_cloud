@@ -27,7 +27,7 @@ metadata:
   name: ollama-objective
   namespace: ai-gateway
 spec:
-  modelName: qwen3.5:4b
+  modelName: qwen2.5:7b
   criticality: Standard
   poolRef:
     name: ollama-pool

@@ -85,10 +85,10 @@ help:
 	@echo "  make sympozium-lb          - Patch Sympozium serving Services to LoadBalancer via MetalLB"
 	@echo "  make sympozium-fix-node-probe - Re-apply node-probe loopback redirect (after cluster2-control-plane restarts)"
 	@echo "  make sympozium-fix-llmfit-gpu - Re-inject nvidia-smi shim into llmfit-daemon (fixes GPU shown as AMD)"
-	@echo "  make sympozium-pack-install   - Apply Phase-0 core bundle (policies + warm schedule + cluster2-agent)"
+	@echo "  make sympozium-pack-install   - Apply Phase-0 core bundle (policies + cluster2-agent + mesh-sre-agent)"
 	@echo "  make sympozium-pack-uninstall - Remove Phase-0 core bundle"
 	@echo "  make sympozium-demo-agents - Apply cost-analyzer + incident-responder + patch LBs"
-	@echo "  make sympozium-warm        - Keep Ollama llama3.2 resident (fixes cold-start)"
+	@echo "  make sympozium-warm        - Load the agent model (model.env) into Ollama now"
 	@echo "  make sympozium-models      - Create the larger-context Ollama models the agents use"
 	@echo "  make sympozium-demo        - Run end-to-end Sympozium demo (agent fixes a stuck VM)"
 	@echo "  make sympozium-demo-clean  - Restore any VMs the demo stopped + delete demo agents"
@@ -409,13 +409,13 @@ sympozium-demo-agents: ## Apply cost-analyzer + incident-responder CRs and patch
 	bash 06-sympozium/fix-web-proxy-rootfs.sh cost-analyzer-web-endpoint-server incident-responder-web-endpoint-server
 	bash sympozium-lb-setup.sh
 
-sympozium-pack-install: ## Apply Phase-0 core bundle (policies + warm schedule + cluster2-agent)
+sympozium-pack-install: ## Apply Phase-0 core bundle (policies + cluster2-agent + mesh-sre-agent)
 	kubectl apply -k 06-sympozium/
 
 sympozium-pack-uninstall: ## Remove Phase-0 core bundle
 	kubectl delete -k 06-sympozium/ --ignore-not-found
 
-sympozium-warm: ## Manual warm fallback (canonical path is the ollama-warm SympoziumSchedule in the core bundle)
+sympozium-warm: ## Load the agent model now (warmth is host-level: snippets/host-ollama/ollama-override.conf)
 	bash 06-sympozium/ollama-warm.sh
 
 sympozium-models: ## Create the Ollama model variants the agents name (larger num_ctx; see ollama-models.sh)
@@ -468,3 +468,33 @@ istio-adv-clean:
 .PHONY: istio-adv-prereqs istio-adv-install istio-adv-act1 istio-adv-act2 \
         istio-adv-act3 istio-adv-act4 istio-adv-act5 istio-adv-demo \
         istio-adv-verify istio-adv-clean
+
+# --- Staging replica + promotion (staging/README.md) -------------------------
+# replicate prod -> change the replica -> verify -> promote to prod (or roll back).
+# Only `promote` writes to cluster2; it refuses without a passing staging report.
+.PHONY: staging-up staging-replicate staging-parity staging-change staging-verify promote staging-down
+CHANGE ?=
+
+staging-up: ## Create the isolated staging Kind cluster (own docker network, prod's node image + MetalLB version)
+	bash staging/up.sh
+
+staging-replicate: ## Snapshot prod (read-only) and rebuild its agent layer on staging at prod's versions, then check parity
+	bash staging/replicate.sh
+
+staging-parity: ## Re-check that staging still matches the last prod snapshot
+	bash staging/parity.sh
+
+staging-change: ## Apply CHANGE=<id> (staging/changes/<id>.env) to staging
+	@test -n "$(CHANGE)" || { echo "usage: make staging-change CHANGE=<id>"; exit 1; }
+	bash staging/apply-change.sh kind-stg $(CHANGE)
+
+staging-verify: ## Verify CHANGE=<id> on staging and write staging/reports/<id>.json
+	@test -n "$(CHANGE)" || { echo "usage: make staging-verify CHANGE=<id>"; exit 1; }
+	bash staging/verify.sh $(CHANGE)
+
+promote: ## Gate, back up, apply CHANGE=<id> to prod, verify; roll back on failure
+	@test -n "$(CHANGE)" || { echo "usage: make promote CHANGE=<id>"; exit 1; }
+	bash staging/promote.sh $(CHANGE)
+
+staging-down: ## Delete the staging cluster and its docker network
+	bash staging/down.sh

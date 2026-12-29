@@ -66,13 +66,23 @@ banner "Step 2/5: Install Gateway API CRDs"
 # ─────────────────────────────────────────────────────────────
 echo ""
 
-info "Applying Gateway API standard CRDs (v1.2.0) to target cluster..."
-if kubectl --kubeconfig="${KUBECONFIG_PATH}" apply -f \
-    https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.2.0/standard-install.yaml \
-    2>&1; then
-  ok "Gateway API CRDs installed"
+# k3s >= 1.3x ships the Gateway API CRDs itself (its gateway-api-crd Helm
+# chart; v1.6.1 on k3s v1.37). Applying the older v1.2.0 bundle over them is a
+# downgrade the API server rejects, with an error line that dumps the whole
+# CRD. Install only when they are missing.
+GW_CRD_VERSION=$(kubectl --kubeconfig="${KUBECONFIG_PATH}" get crd gateways.gateway.networking.k8s.io \
+  -o jsonpath='{.metadata.annotations.gateway\.networking\.k8s\.io/bundle-version}' 2>/dev/null || true)
+if [ -n "${GW_CRD_VERSION}" ]; then
+  ok "Gateway API CRDs already present (${GW_CRD_VERSION}) — skipping"
 else
-  warn "Gateway API CRDs install failed — continuing (waypoint proxy unavailable until fixed)"
+  info "Applying Gateway API standard CRDs (v1.2.0) to target cluster..."
+  if kubectl --kubeconfig="${KUBECONFIG_PATH}" apply -f \
+      https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.2.0/standard-install.yaml \
+      >/dev/null 2>&1; then
+    ok "Gateway API CRDs installed"
+  else
+    warn "Gateway API CRDs install failed — continuing (waypoint proxy unavailable until fixed)"
+  fi
 fi
 echo ""
 

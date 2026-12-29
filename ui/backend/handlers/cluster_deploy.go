@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -96,6 +97,9 @@ type LogEntry struct {
 	Type    string `json:"type"` // step | info | success | error | warn | done
 	Message string `json:"message"`
 	Time    string `json:"time"`
+	// Elapsed is seconds since the run started (Deploy clicked), to the
+	// millisecond, so the log reads as a timeline instead of wall-clock seconds.
+	Elapsed float64 `json:"elapsed"`
 }
 
 // ── Deployment state ─────────────────────────────────────────────
@@ -106,7 +110,19 @@ type deployManager struct {
 	logs      []LogEntry
 	subs      []chan LogEntry
 	startTime time.Time
+	// marks holds when each build milestone was reached (see mark), so finish
+	// can report the build alone: apply → nodes Ready, apart from the
+	// pre-flight checks that run before it.
+	marks map[string]time.Time
 }
+
+// Build milestones recorded with deploy.mark.
+const (
+	markApplied = "applied" // cluster manifests applied: the build starts here
+	markVMs     = "vms"     // every VMI Running
+	markAPI     = "api"     // target API server answered `get nodes`
+	markNodes   = "nodes"   // every expected Node Ready
+)
 
 var deploy = &deployManager{state: "idle"}
 
@@ -131,11 +147,28 @@ func (d *deployManager) resetForNewRun() {
 	d.logs = nil
 	d.state = "running"
 	d.startTime = time.Now()
+	d.marks = map[string]time.Time{}
+}
+
+// mark records that a build milestone was reached now. The first call wins.
+func (d *deployManager) mark(name string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.marks == nil {
+		d.marks = map[string]time.Time{}
+	}
+	if _, ok := d.marks[name]; !ok {
+		d.marks[name] = time.Now()
+	}
 }
 
 func (d *deployManager) addLog(t, msg string) {
-	entry := LogEntry{Type: t, Message: msg, Time: time.Now().Format("15:04:05")}
+	now := time.Now()
+	entry := LogEntry{Type: t, Message: msg, Time: now.Format("15:04:05")}
 	d.mu.Lock()
+	if !d.startTime.IsZero() {
+		entry.Elapsed = roundSeconds(now.Sub(d.startTime))
+	}
 	d.logs = append(d.logs, entry)
 	subs := make([]chan LogEntry, len(d.subs))
 	copy(subs, d.subs)
@@ -151,9 +184,11 @@ func (d *deployManager) addLog(t, msg string) {
 func (d *deployManager) finish(state string) {
 	if state == "done" {
 		d.mu.Lock()
-		elapsed := time.Since(d.startTime).Round(time.Second)
+		lines := timingSummary(d.startTime, time.Now(), d.marks)
 		d.mu.Unlock()
-		d.addLog("success", fmt.Sprintf("⏱ Total time: %s", elapsed))
+		for _, l := range lines {
+			d.addLog("success", l)
+		}
 	}
 
 	d.mu.Lock()
@@ -169,6 +204,75 @@ func (d *deployManager) finish(state string) {
 		case ch <- term:
 		default:
 		}
+	}
+}
+
+// roundSeconds returns d in seconds, rounded to the millisecond.
+func roundSeconds(d time.Duration) float64 {
+	return float64(d.Round(time.Millisecond)) / float64(time.Second)
+}
+
+// fmtSecs formats a duration as seconds with one decimal ("8.4s"), or as
+// milliseconds under a second ("467ms"), where one decimal would hide it.
+func fmtSecs(d time.Duration) string {
+	if d < time.Second {
+		return fmt.Sprintf("%dms", d.Milliseconds())
+	}
+	return fmt.Sprintf("%.1fs", d.Seconds())
+}
+
+// timingSummary is the closing ⏱ block of a finished run. When the build
+// milestones exist it leads with the build alone (manifests applied → nodes
+// Ready) and lists the pre-flight checks separately, so the headline is the
+// cluster's time, not the dashboard's. Otherwise (e.g. a standby claim) it
+// reports the total since the run started.
+func timingSummary(start, end time.Time, marks map[string]time.Time) []string {
+	total := end.Sub(start)
+	applied, okA := marks[markApplied]
+	nodes, okN := marks[markNodes]
+	if !okA || !okN {
+		return []string{"⏱ Total time: " + fmtSecs(total)}
+	}
+	lines := []string{fmt.Sprintf("⏱ Cluster ready in %s (manifests applied → all nodes Ready)", fmtSecs(nodes.Sub(applied)))}
+	var parts []string
+	for _, m := range []struct{ key, label string }{
+		{markVMs, "VMs running"}, {markAPI, "API answering"}, {markNodes, "nodes Ready"},
+	} {
+		if t, ok := marks[m.key]; ok {
+			parts = append(parts, fmt.Sprintf("%s +%s", m.label, fmtSecs(t.Sub(applied))))
+		}
+	}
+	lines = append(lines, "   "+strings.Join(parts, " · ")+" (from apply)")
+	lines = append(lines, fmt.Sprintf("   Pre-flight checks %s · total since Deploy clicked %s",
+		fmtSecs(applied.Sub(start)), fmtSecs(total)))
+	return lines
+}
+
+// logNodeReadyTimes logs, per target Node, when the cluster itself recorded it
+// Ready (the Node's Ready condition lastTransitionTime), relative to apply.
+// It is independent of this backend's 1s polling, at the API's 1s resolution.
+func logNodeReadyTimes(kubeconfig string) {
+	deploy.mu.Lock()
+	applied, ok := deploy.marks[markApplied]
+	deploy.mu.Unlock()
+	if !ok {
+		return
+	}
+	out := kubectlGet("--kubeconfig="+kubeconfig, "get", "nodes",
+		"-o", "jsonpath={range .items[*]}{.metadata.name}={.status.conditions[?(@.type==\"Ready\")].lastTransitionTime}{\"\\n\"}{end}")
+	for _, line := range strings.Split(out, "\n") {
+		name, ts, found := strings.Cut(strings.TrimSpace(line), "=")
+		if !found || name == "" {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339, ts)
+		if err != nil {
+			continue
+		}
+		// lastTransitionTime has whole seconds; apply is truncated to match so
+		// the difference is not skewed by a fraction.
+		deploy.addLog("info", fmt.Sprintf("  %s Ready at +%ds after apply (cluster's own record, 1s resolution)",
+			name, int(t.Sub(applied.Truncate(time.Second)).Seconds())))
 	}
 }
 
@@ -352,16 +456,34 @@ func runScriptWithStream(script string) error {
 	}
 	pw.Close()
 
+	// kubectl can print one enormous line (a failed apply dumps the whole
+	// object), longer than bufio.Scanner's default 64 KiB. Scan() then stops,
+	// and closing the pipe kills the script with SIGPIPE mid-run. Allow long
+	// lines, show only the start of them, and drain whatever is left if a line
+	// is longer still.
 	scanner := bufio.NewScanner(pr)
+	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
+		if len(line) > maxStreamLine {
+			line = line[:maxStreamLine] + truncatedSuffix
+		}
 		if line != "" {
 			deploy.addLog("info", line)
 		}
 	}
+	if err := scanner.Err(); err != nil {
+		deploy.addLog("warn", "output not shown past here: "+err.Error())
+		_, _ = io.Copy(io.Discard, pr)
+	}
 	pr.Close()
 	return cmd.Wait()
 }
+
+// maxStreamLine caps one script output line in the deploy log.
+const maxStreamLine = 2000
+
+const truncatedSuffix = " … [truncated]"
 
 // frontDoorKubeconfig points a kubeconfig at the front door (activator.go).
 // tls-server-name keeps certificate verification against the address the API
@@ -438,6 +560,7 @@ func waitForTargetReady(expectedVMs int) error {
 			lastProgress = progress
 		}
 		if running >= expectedVMs {
+			deploy.mark(markVMs)
 			break
 		}
 		time.Sleep(time.Second)
@@ -464,6 +587,7 @@ func waitForTargetReady(expectedVMs int) error {
 	apiTimeout := time.Now().Add(5 * time.Minute)
 	for {
 		if shellCheck(fmt.Sprintf("kubectl --kubeconfig=%s get nodes --request-timeout=5s 2>/dev/null", kubeconfigPath)) {
+			deploy.mark(markAPI)
 			deploy.addLog("success", "✓ API server is responding")
 			break
 		}
@@ -476,7 +600,9 @@ func waitForTargetReady(expectedVMs int) error {
 	nodesTimeout := time.Now().Add(3 * time.Minute)
 	for {
 		if targetNodesReady(expectedVMs) {
+			deploy.mark(markNodes)
 			deploy.addLog("success", "✓ All nodes are Ready")
+			logNodeReadyTimes(kubeconfigPath)
 			break
 		}
 		if time.Now().After(nodesTimeout) {
@@ -614,9 +740,7 @@ func runDeployment(profile, image string) {
 			fail(err.Error())
 			return
 		}
-		if err := deleteTargetNodes(); err != nil {
-			deploy.addLog("warn", "could not clear stale target Nodes: "+err.Error())
-		}
+		clearStaleTargetNodes(deploy.addLog)
 	} else if warm {
 		tmplName = "03-target-cluster/target-cluster-warm.tmpl.yaml"
 		deploy.addLog("info", "Warm fast-path — seeding fixed CA + token secrets so KThrees adopts the baked material...")
@@ -646,6 +770,7 @@ func runDeployment(profile, image string) {
 		fail("Failed to apply cluster manifests: " + err.Error())
 		return
 	}
+	deploy.mark(markApplied)
 	deploy.addLog("success", "✓ Cluster resources applied — CAPI controllers are provisioning VMs")
 
 	const expectedVMs = 2
@@ -1032,7 +1157,7 @@ func runIstioInstall() {
 
 	// ── Step 2: Install Istio ambient + sample ─────────────────────
 	deploy.addLog("step", "━━ Step 2/3: Install Istio Ambient + nginx sample ━━")
-	deploy.addLog("info", "Profile: ambient  |  Platform: k3s  |  Istio v1.24.3")
+	deploy.addLog("info", "Profile: ambient  |  Platform: k3s  |  Istio v1.28.0 (05-istio/install-istio-ambient.sh)")
 	deploy.addLog("info", "Components: istiod · istio-cni-node (DaemonSet) · ztunnel (DaemonSet)")
 	deploy.addLog("info", "Sample: nginx + sleep in namespace 'sample' (ambient mesh enrolled)")
 
